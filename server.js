@@ -645,6 +645,11 @@ function start({ port = Number(process.env.PORT) || 3000, file } = {}) {
   const dataFile = file || process.env.DATA_FILE || path.join(__dirname, 'data.db');
   db = openDatabase(dataFile);
   const server = createServer();
+  // Release the database file when the server closes (required on Windows).
+  server.on('close', () => {
+    if (db) db.close();
+    db = null;
+  });
   return new Promise((resolve) => {
     server.listen(port, () => resolve(server));
   });

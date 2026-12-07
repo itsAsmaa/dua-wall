@@ -134,8 +134,8 @@ async function main() {
 
     console.log('Smoke test passed');
   } finally {
-    server.close();
-    fs.rmSync(dir, { recursive: true, force: true });
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
