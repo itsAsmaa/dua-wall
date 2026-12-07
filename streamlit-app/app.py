@@ -23,31 +23,31 @@ st.set_page_config(page_title="Dua Wall", page_icon="🤲", layout="centered")
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Nunito:wght@400;700;800&display=swap');
 :root {
-  --dw-ink: #4a4258; --dw-ink-soft: #8a8097; --dw-pink: #f28fad; --dw-peach: #f6b98a;
-  --dw-mint: #bfe9da; --dw-sky: #cfe6ff; --dw-cream: #fff8f0; --dw-line: #f7dbe5;
+  --dw-ink: #1d3b35; --dw-ink-soft: #5d7a72; --dw-emerald: #1f7a6d; --dw-deep: #0f4a41;
+  --dw-gold: #c9a227; --dw-gold-soft: #e9d79a; --dw-cream: #fbf7ee; --dw-line: #e6d9b0;
+  --dw-pattern: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><path d='M32 4 L38 24 L58 24 L42 36 L48 56 L32 44 L16 56 L22 36 L6 24 L26 24 Z' fill='none' stroke='%23c9a227' stroke-opacity='.16' stroke-width='1'/></svg>");
 }
 html, body, [class*="css"] { font-family: 'Nunito', sans-serif; color: var(--dw-ink); }
 .stApp {
-  background:
-    radial-gradient(circle at 8% 4%, #ffe3ee 0, transparent 30%),
-    radial-gradient(circle at 92% 12%, #d9f4ea 0, transparent 28%),
-    radial-gradient(circle at 50% 100%, #fde7d6 0, transparent 40%),
-    var(--dw-cream);
+  background-color: var(--dw-cream);
+  background-image: var(--dw-pattern), radial-gradient(circle at 50% -10%, #e4f1ea 0, transparent 45%);
 }
-h1, h2, h3 { color: var(--dw-ink); font-weight: 800; letter-spacing: -0.01em; }
+h1, h2, h3 { color: var(--dw-deep); font-weight: 800; letter-spacing: -0.01em; }
 h1 {
   font-size: 2.6rem !important;
-  background: linear-gradient(90deg, #f28fad, #f6b98a, #7fd1b0, #8ec5ff);
+  background: linear-gradient(90deg, #0f4a41, #1f7a6d, #c9a227);
   -webkit-background-clip: text; background-clip: text; color: transparent !important;
 }
-[data-testid="stSidebar"] { background: linear-gradient(180deg, #ffe4ee 0%, #fdeee3 50%, #e3f5ee 100%); border-right: 2px dashed #f6c9d6; }
+[data-testid="stSidebar"] { background: linear-gradient(180deg, #0f4a41 0%, #175f53 100%); border-right: 3px solid var(--dw-gold); }
+[data-testid="stSidebar"] *, [data-testid="stSidebar"] p { color: #f7f1e1; }
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] { color: #e9d79a !important; }
 
 /* Arabic and dua text */
 .arabic { font-family: 'Amiri', serif; font-size: 1.6rem; line-height: 1.9; direction: rtl; text-align: right; color: #3b3350; }
 .dw-dua { font-family: 'Amiri', serif; font-size: 1.25rem; line-height: 1.85; white-space: pre-wrap; color: #3b3350; }
 .dw-muted { color: var(--dw-ink-soft); font-size: 0.9rem; }
-.dw-badge { background: linear-gradient(135deg, #bfe9da, #cfe6ff); color: #2f5f7a; border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 800; box-shadow: 0 2px 6px rgba(143,199,255,.4); }
-.dw-tag { display: inline-block; background: #fde2ec; color: #8a3a63; border-radius: 999px; padding: 3px 12px; font-weight: 800; font-size: 0.85rem; margin: 2px 0; }
+.dw-badge { background: linear-gradient(135deg, #e9d79a, #c9a227); color: #3d2e05; border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 800; box-shadow: 0 2px 6px rgba(201,162,39,.35); }
+.dw-tag { display: inline-block; background: #dcefe7; color: #0f4a41; border: 1px solid #9cc9b8; border-radius: 999px; padding: 3px 12px; font-weight: 800; font-size: 0.85rem; margin: 2px 0; }
 
 /* Characters: bob, sway, cheer, and react when touched */
 .dw-char { position: relative; width: 130px; cursor: pointer; transition: transform .2s ease; }
@@ -63,26 +63,26 @@ h1 {
 @keyframes dwcheer { 0% { transform: scale(1); } 30% { transform: scale(1.1) translateY(-10px); } 100% { transform: scale(1); } }
 @keyframes dwwiggle { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
 @keyframes dwrise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.dw-bubble { position: absolute; top: -14px; right: -26px; border: 2px solid var(--dw-line);
-  border-radius: 18px 18px 18px 4px; padding: 6px 12px; font-weight: 800; font-size: 0.9rem; color: #8a3a63;
-  background: linear-gradient(135deg, #fff, #fdeaf2);
+.dw-bubble { position: absolute; top: -14px; right: -26px; border: 2px solid var(--dw-gold);
+  border-radius: 18px 18px 18px 4px; padding: 6px 12px; font-weight: 800; font-size: 0.9rem; color: var(--dw-deep);
+  background: linear-gradient(135deg, #fffdf7, #f3ecd6);
   box-shadow: 0 6px 14px rgba(74,66,88,.12); animation: dwrise .4s ease both; white-space: nowrap; }
 .dw-hero { display: flex; gap: 14px; justify-content: center; align-items: flex-end; padding: 18px 0 4px; flex-wrap: wrap; }
 .dw-row { display: flex; gap: 12px; align-items: center; }
 
 /* Buttons: pill shaped, lift on hover, press on click */
 .stButton > button, .stFormSubmitButton > button, .stLinkButton > a {
-  border-radius: 999px !important; border: 2px solid var(--dw-line) !important; background: #fff;
-  color: var(--dw-ink); font-weight: 800; padding: 0.35rem 1.1rem;
+  border-radius: 999px !important; border: 2px solid var(--dw-gold-soft) !important; background: #fff;
+  color: var(--dw-deep); font-weight: 800; padding: 0.35rem 1.1rem;
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
 .stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover {
-  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(142,197,255,.35); border-color: #8ec5ff !important; color: #3a6fa8 !important;
+  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(201,162,39,.3); border-color: var(--dw-gold) !important; color: var(--dw-deep) !important;
 }
 .stButton > button:active, .stFormSubmitButton > button:active { transform: scale(.97); }
 .stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {
-  background: linear-gradient(135deg, #f28fad, #f6b98a) !important; color: #fff !important; border: none !important;
-  box-shadow: 0 6px 14px rgba(242,143,173,.35);
+  background: linear-gradient(135deg, #1f7a6d, #0f4a41) !important; color: #fbf7ee !important; border: 2px solid var(--dw-gold) !important;
+  box-shadow: 0 6px 14px rgba(15,74,65,.3);
 }
 .stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover { color: #fff !important; }
 .stButton > button:disabled { opacity: .5; }
@@ -92,30 +92,30 @@ h1 {
   border-radius: 14px !important; border: 2px solid var(--dw-line) !important; background: #fff !important;
 }
 [data-baseweb="input"]:focus-within > div, [data-baseweb="textarea"]:focus-within > div {
-  border-color: var(--dw-pink) !important; box-shadow: 0 0 0 4px rgba(242,143,173,.18);
+  border-color: var(--dw-gold) !important; box-shadow: 0 0 0 4px rgba(201,162,39,.2);
 }
 
 /* Tabs */
 [data-baseweb="tab-list"] { gap: 8px; }
 [data-baseweb="tab"] { font-weight: 800; border-radius: 999px; padding: 6px 14px !important; }
-[data-baseweb="tab"][aria-selected="true"] { background: #d9f4ea; color: #2f7f66 !important; }
-[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] { background: #dbeeff; color: #3a6fa8 !important; }
+[data-baseweb="tab"][aria-selected="true"] { background: #dcefe7; color: var(--dw-deep) !important; }
 [data-baseweb="tab-highlight"] { display: none; }
 
 /* Sidebar navigation */
 [data-testid="stSidebarNav"] a, [data-testid="stSidebarNavLink"] {
   border-radius: 999px; margin: 2px 8px; font-weight: 800;
 }
-[data-testid="stSidebarNavLink"][aria-current="page"] { background: #fff; box-shadow: 0 4px 10px rgba(74,66,88,.08); }
+[data-testid="stSidebarNavLink"][aria-current="page"] { background: rgba(255,255,255,.14); box-shadow: inset 3px 0 0 var(--dw-gold); }
 
 /* Cards: every bordered container becomes a soft sticker card */
 [data-testid="stVerticalBlockBorderWrapper"] > div {
   border-radius: 22px !important; border: 2px solid var(--dw-line) !important;
   box-shadow: 0 10px 24px rgba(74,66,88,.07); animation: dwrise .5s ease both;
 }
-[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+1) > div { border-color: #c9efe0 !important; background: #f6fffb !important; }
-[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+2) > div { border-color: #cfe6ff !important; background: #f6faff !important; }
-[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+3) > div { border-color: #ffd9c7 !important; background: #fffaf6 !important; }
+[data-testid="stVerticalBlockBorderWrapper"] > div { background: #fffdf7 !important; }
+[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+1) > div { border-color: #9cc9b8 !important; }
+[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+2) > div { border-color: var(--dw-gold-soft) !important; }
+[data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+3) > div { border-color: #b9d8cd !important; }
 [data-testid="stExpander"] { border-radius: 16px !important; border: 2px solid var(--dw-line) !important; background: #fff; }
 [data-testid="stAlert"] { border-radius: 16px; }
 """
@@ -174,6 +174,8 @@ GREETINGS = [
     "Ameen! Let's do it together ✨",
     "Don't forget your family in dua 🌙",
     "Welcome, habibi! 🌸",
+    "Bismillah, let's begin 🌙",
+    "Ahlan wa sahlan! ☪️",
 ]
 
 
@@ -238,7 +240,7 @@ def home_page() -> None:
         f"{character_html('boy', 'happy', 'Let’s make dua 🤲')}</div>",
         unsafe_allow_html=True,
     )
-    st.title("Home")
+    st.title("☪️ Dua Wall")
     if unread:
         st.markdown(f"<span class='dw-tag'>🔔 {unread} new notification{'s' if unread != 1 else ''}</span>", unsafe_allow_html=True)
 
