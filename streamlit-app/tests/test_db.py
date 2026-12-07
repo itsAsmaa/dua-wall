@@ -21,68 +21,24 @@ class DuaWallDbTests(unittest.TestCase):
         self.conn.close()
         self.tmp.cleanup()
 
-    def user(self, name, email, pin="1234"):
-        """Create an account the way the app does: send a code, confirm it, then create."""
-        code = db.start_verification(self.conn, email)
-        db.confirm_verification(self.conn, email, code)
-        return db.create_account(self.conn, name, email, pin)
+    def user(self, name, email):
+        """Sign in through Google (verified email), which creates the account on first use."""
+        return db.user_for_identity(self.conn, email, name)
 
-    def test_new_account_needs_a_correct_code(self):
-        db.start_verification(self.conn, "new@example.com")
-        with self.assertRaisesRegex(db.DuaError, "not right"):
-            db.confirm_verification(self.conn, "new@example.com", "000000")
-        self.assertFalse(db.account_exists(self.conn, "new@example.com"))
+    def test_first_sign_in_creates_account_and_repeat_reuses_it(self):
+        first = self.user("Layla", "layla@example.com")
+        again = self.user("Layla", "Layla@Example.com")
+        self.assertEqual(first["id"], again["id"])
+        self.assertEqual(again["email"], "layla@example.com")
 
-    def test_code_is_single_use(self):
-        code = db.start_verification(self.conn, "once@example.com")
-        db.confirm_verification(self.conn, "once@example.com", code)
+    def test_name_updates_from_google_profile(self):
+        self.user("Layla", "layla@example.com")
+        renamed = self.user("Layla A.", "layla@example.com")
+        self.assertEqual(renamed["name"], "Layla A.")
+
+    def test_invalid_email_is_rejected(self):
         with self.assertRaises(db.DuaError):
-            db.confirm_verification(self.conn, "once@example.com", code)
-
-    def test_code_locks_after_too_many_wrong_guesses(self):
-        code = db.start_verification(self.conn, "lock@example.com")
-        wrong = "000000" if code != "000000" else "111111"
-        for _ in range(db.CODE_MAX_ATTEMPTS):
-            with self.assertRaises(db.DuaError):
-                db.confirm_verification(self.conn, "lock@example.com", wrong)
-        with self.assertRaisesRegex(db.DuaError, "Too many wrong codes"):
-            db.confirm_verification(self.conn, "lock@example.com", code)
-
-    def test_expired_code_is_rejected(self):
-        code = db.start_verification(self.conn, "late@example.com")
-        self.conn.execute(
-            "UPDATE email_codes SET expires_at = ? WHERE email = ?",
-            (db.iso(db.now_utc() - timedelta(minutes=1)), "late@example.com"),
-        )
-        with self.assertRaisesRegex(db.DuaError, "expired"):
-            db.confirm_verification(self.conn, "late@example.com", code)
-
-    def test_sign_in_never_creates_accounts_without_a_code(self):
-        with self.assertRaises(db.DuaError):
-            db.sign_in_or_create(self.conn, "Eve", "eve@example.com", "1234")
-        self.assertFalse(db.account_exists(self.conn, "eve@example.com"))
-
-    def test_create_account_then_sign_in_with_pin(self):
-        created = self.user("Layla", "layla@example.com", "1234")
-        again = db.sign_in_or_create(self.conn, "", "layla@example.com", "1234")
-        self.assertEqual(created["id"], again["id"])
-
-    def test_wrong_pin_is_rejected(self):
-        self.user("Layla", "layla@example.com", "1234")
-        with self.assertRaises(db.DuaError):
-            db.sign_in_or_create(self.conn, "", "layla@example.com", "9999")
-
-    def test_pin_attempts_are_limited(self):
-        self.user("Layla", "layla@example.com", "1234")
-        for _ in range(db.PIN_MAX_FAILURES):
-            with self.assertRaises(db.DuaError):
-                db.sign_in_or_create(self.conn, "", "layla@example.com", "0000")
-        with self.assertRaisesRegex(db.DuaError, "Too many attempts"):
-            db.sign_in_or_create(self.conn, "", "layla@example.com", "1234")
-
-    def test_pin_must_be_digits(self):
-        with self.assertRaises(db.DuaError):
-            db.sign_in_or_create(self.conn, "Layla", "layla@example.com", "abcd")
+            self.user("Nobody", "not-an-email")
 
     def test_circle_join_and_membership(self):
         owner = self.user("Layla", "layla@example.com")
@@ -109,7 +65,7 @@ class DuaWallDbTests(unittest.TestCase):
         self.assertEqual(views[0]["ameen_names"], ["Yusuf"])
         self.assertFalse(db.toggle_ameen(self.conn, post["id"], sister["id"]))
 
-        # Yusuf makes dua for Layla: Layla gets one notification, and repeats don't add more
+        # Yusuf makes dua for Layla: Layla gets one notification, repeats don't add more
         db.made_dua_for_author(self.conn, post["id"], sister["id"])
         db.made_dua_for_author(self.conn, post["id"], sister["id"])
         with self.assertRaises(db.DuaError):
@@ -180,26 +136,17 @@ class DuaWallDbTests(unittest.TestCase):
         db.create_post(self.conn, circle["id"], owner["id"], "With photo", photo=b"\xff\xd8fake")
         self.assertEqual(db.list_posts(self.conn, circle["id"], owner["id"])[0]["photo"], b"\xff\xd8fake")
 
-
-class MailTests(unittest.TestCase):
-    def setUp(self):
-        self.saved = {k: os.environ.pop(k, None) for k in ("BREVO_API_KEY", "BREVO_SENDER_EMAIL", "DUA_DEV_SHOW_CODES")}
-
-    def tearDown(self):
-        for k, v in self.saved.items():
-            os.environ.pop(k, None)
-            if v is not None:
-                os.environ[k] = v
-
-    def test_without_setup_the_app_refuses_to_pretend_to_send(self):
-        import mail
-        with self.assertRaises(mail.MailError):
-            mail.send_code("someone@example.com", "123456")
-
-    def test_dev_mode_returns_false_so_the_code_is_shown_locally(self):
-        import mail
-        os.environ["DUA_DEV_SHOW_CODES"] = "1"
-        self.assertFalse(mail.send_code("someone@example.com", "123456"))
+    def test_daily_dua_uses_recent_circle_post_when_available(self):
+        owner = self.user("Layla", "layla@example.com")
+        circle = db.create_circle(self.conn, owner["id"], "Family")
+        db.create_post(self.conn, circle["id"], owner["id"], "A dua from this week")
+        # Force the circle branch: pick a day whose parity matches it
+        day = db.now_utc()
+        while int(day.timestamp() // 86400) % 2 != 0:
+            day += timedelta(days=1)
+        dua = db.daily_dua(self.conn, circle["id"], now=day)
+        self.assertEqual(dua["origin"], "circle")
+        self.assertEqual(dua["text"], "A dua from this week")
 
 
 if __name__ == "__main__":

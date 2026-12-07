@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
-import hmac
 import json
 import os
 import secrets
@@ -16,8 +14,6 @@ HERE = Path(__file__).parent
 SEED = json.loads((HERE / "seed_duas.json").read_text(encoding="utf-8"))
 
 WEEK = timedelta(days=7)
-PIN_MAX_FAILURES = 5
-PIN_WINDOW = timedelta(minutes=15)
 MAX_TEXT = 1000
 
 
@@ -42,13 +38,7 @@ CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
-    pin_salt TEXT NOT NULL,
-    pin_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS login_failures (
-    email TEXT NOT NULL,
-    at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS circles (
     id TEXT PRIMARY KEY,
@@ -88,13 +78,6 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT NOT NULL,
     is_read INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS email_codes (
-    email TEXT PRIMARY KEY,
-    code_salt TEXT NOT NULL,
-    code_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0
-);
 CREATE INDEX IF NOT EXISTS idx_posts_circle ON posts(circle_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 """
@@ -108,29 +91,6 @@ def connect(path: str | os.PathLike) -> sqlite3.Connection:
     return conn
 
 
-# ---------- PIN handling ----------
-
-PBKDF2_ITERATIONS = 200_000
-
-
-def hash_pin(pin: str, salt: str | None = None) -> tuple[str, str]:
-    salt = salt or secrets.token_hex(16)
-    digest = hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), PBKDF2_ITERATIONS)
-    return salt, digest.hex()
-
-
-def check_pin(pin: str, salt: str, expected_hash: str) -> bool:
-    _, digest = hash_pin(pin, salt)
-    return hmac.compare_digest(digest, expected_hash)
-
-
-def validate_pin(pin: str) -> str:
-    pin = (pin or "").strip()
-    if not pin.isdigit() or not 4 <= len(pin) <= 8:
-        raise DuaError("PIN must be 4 to 8 digits.")
-    return pin
-
-
 def clean_email(email: str) -> str:
     email = (email or "").strip().lower()
     if "@" not in email or "." not in email.split("@")[-1] or " " in email:
@@ -138,32 +98,27 @@ def clean_email(email: str) -> str:
     return email
 
 
-# ---------- Users and sign-in ----------
+# ---------- Users ----------
 
 
-def sign_in_or_create(conn, name: str, email: str, pin: str) -> dict:
-    """Sign in an existing user with email and PIN, or create a new account."""
+def user_for_identity(conn, email: str, name: str | None) -> dict:
+    """Return the account for a Google-verified email, creating it on first sign-in."""
     email = clean_email(email)
-    pin = validate_pin(pin)
-
-    since = iso(now_utc() - PIN_WINDOW)
-    failures = conn.execute(
-        "SELECT COUNT(*) FROM login_failures WHERE email = ? AND at > ?", (email, since)
-    ).fetchone()[0]
-    if failures >= PIN_MAX_FAILURES:
-        raise DuaError("Too many attempts. Wait 15 minutes and try again.")
-
     row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+    display = (name or "").strip()[:60] or email.split("@")[0]
     if row:
-        if not check_pin(pin, row["pin_salt"], row["pin_hash"]):
-            conn.execute("INSERT INTO login_failures (email, at) VALUES (?, ?)", (email, iso(now_utc())))
+        if display and row["name"] != display:
+            conn.execute("UPDATE users SET name = ? WHERE id = ?", (display, row["id"]))
             conn.commit()
-            raise DuaError("Wrong PIN for this email.")
-        conn.execute("DELETE FROM login_failures WHERE email = ?", (email,))
-        conn.commit()
+            return {**dict(row), "name": display}
         return dict(row)
-
-    raise DuaError("No account for this email. Create one first.")
+    user = {"id": new_id(), "name": display, "email": email, "created_at": iso(now_utc())}
+    conn.execute(
+        "INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)",
+        (user["id"], user["name"], user["email"], user["created_at"]),
+    )
+    conn.commit()
+    return user
 
 
 def user_name(conn, user_id: str | None) -> str:
@@ -353,7 +308,7 @@ def list_posts(conn, circle_id: str, viewer_id: str, limit: int = 200) -> list[d
             "for_name": user_name(conn, row["for_user_id"]) if row["for_user_id"] else None,
             "ameen_names": [a["name"] for a in ameens],
             "ameened_by_me": any(a["id"] == viewer_id for a in ameens),
-            "can_delete": row["author_id"] == viewer_id or (circle and circle["owner_id"] == viewer_id),
+            "can_delete": row["author_id"] == viewer_id or bool(circle and circle["owner_id"] == viewer_id),
         })
     return result
 
@@ -480,78 +435,3 @@ def daily_dua(conn, circle_id: str, now: datetime | None = None) -> dict:
     phase = phase_for(now)
     pool = [d for d in SEED if d["phase"] in (phase, "any")]
     return {"origin": "seed", **pool[day % len(pool)]}
-
-
-# ---------- Email verification for new accounts ----------
-
-CODE_TTL = timedelta(minutes=10)
-CODE_MAX_ATTEMPTS = 5
-
-
-def account_exists(conn, email: str) -> bool:
-    return bool(conn.execute("SELECT 1 FROM users WHERE email = ?", (clean_email(email),)).fetchone())
-
-
-def start_verification(conn, email: str) -> str:
-    """Create a 6-digit code for this email. Returns the code so the caller can send it."""
-    email = clean_email(email)
-    code = f"{secrets.randbelow(900000) + 100000}"
-    salt, digest = hash_pin(code)
-    conn.execute(
-        """INSERT INTO email_codes (email, code_salt, code_hash, expires_at, attempts)
-           VALUES (?, ?, ?, ?, 0)
-           ON CONFLICT(email) DO UPDATE SET code_salt = excluded.code_salt,
-               code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0""",
-        (email, salt, digest, iso(now_utc() + CODE_TTL)),
-    )
-    conn.commit()
-    return code
-
-
-def confirm_verification(conn, email: str, code: str) -> bool:
-    """Check a code. Returns True once and clears it; wrong codes count toward a limit."""
-    email = clean_email(email)
-    row = conn.execute("SELECT * FROM email_codes WHERE email = ?", (email,)).fetchone()
-    if not row:
-        raise DuaError("No code was sent to this email. Start again.")
-    if datetime.fromisoformat(row["expires_at"]) < now_utc():
-        conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
-        conn.commit()
-        raise DuaError("That code expired. Start again to get a new one.")
-    if row["attempts"] >= CODE_MAX_ATTEMPTS:
-        conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
-        conn.commit()
-        raise DuaError("Too many wrong codes. Start again to get a new one.")
-    if not check_pin(code.strip(), row["code_salt"], row["code_hash"]):
-        conn.execute("UPDATE email_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
-        conn.commit()
-        raise DuaError("That code is not right.")
-    conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
-    conn.commit()
-    return True
-
-
-def create_account(conn, name: str, email: str, pin: str) -> dict:
-    """Create a new account after its email has been verified."""
-    email = clean_email(email)
-    pin = validate_pin(pin)
-    name = (name or "").strip()
-    if not name or len(name) > 60:
-        raise DuaError("Enter your name (up to 60 characters).")
-    if account_exists(conn, email):
-        raise DuaError("An account already exists for this email. Sign in with your PIN.")
-    salt, digest = hash_pin(pin)
-    user = {
-        "id": new_id(),
-        "name": name,
-        "email": email,
-        "pin_salt": salt,
-        "pin_hash": digest,
-        "created_at": iso(now_utc()),
-    }
-    conn.execute(
-        "INSERT INTO users (id, name, email, pin_salt, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (user["id"], user["name"], user["email"], user["pin_salt"], user["pin_hash"], user["created_at"]),
-    )
-    conn.commit()
-    return user

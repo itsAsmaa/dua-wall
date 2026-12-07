@@ -13,7 +13,6 @@ import streamlit as st
 from PIL import Image
 
 import db
-import mail
 from characters import character_html
 
 DB_PATH = os.environ.get("DATA_FILE", str(Path(__file__).parent / "data.db"))
@@ -52,6 +51,11 @@ def get_conn():
 conn = get_conn()
 
 
+def text_html(value: str) -> str:
+    """Escape user-written text for display, keeping line breaks."""
+    return html.escape(value).replace("\n", "<br>")
+
+
 def resize_photo(raw: bytes) -> bytes:
     img = Image.open(io.BytesIO(raw)).convert("RGB")
     img.thumbnail((1024, 1024))
@@ -60,13 +64,29 @@ def resize_photo(raw: bytes) -> bytes:
     return out.getvalue()
 
 
-def text_html(value: str) -> str:
-    """Escape user-written text for display, keeping line breaks."""
-    return html.escape(value).replace("\n", "<br>")
-
-
 def fmt_time(iso_text: str) -> str:
     return datetime.fromisoformat(iso_text).astimezone().strftime("%b %d, %Y %I:%M %p")
+
+
+def google_identity() -> tuple[str, str | None] | None:
+    """Return (email, name) for a Google-signed-in viewer, or None.
+
+    Locally, or before the Google login is configured, st.user has no identity fields,
+    so this returns None and the login page is shown instead of crashing.
+    """
+    try:
+        if not st.user.is_logged_in:
+            return None
+        email = st.user.email
+    except Exception:
+        return None
+    if not email:
+        return None
+    try:
+        name = st.user.name
+    except Exception:
+        name = None
+    return email, name
 
 
 def current_user() -> dict | None:
@@ -74,30 +94,6 @@ def current_user() -> dict | None:
 
 
 # ---------- Views ----------
-
-
-def verify_view(pending: dict) -> None:
-    st.subheader("Check your email")
-    st.write(f"We sent a 6-digit code to **{pending['email']}**. It expires in 10 minutes.")
-    if pending.get("dev_code"):
-        st.warning(f"Local testing only, email is not set up. Your code is {pending['dev_code']}.")
-
-    with st.form("verify"):
-        code = st.text_input("6-digit code", max_chars=6)
-        verify_pressed = st.form_submit_button("Verify and create account", type="primary")
-    if st.button("Cancel"):
-        st.session_state.pending = None
-        st.rerun()
-
-    if verify_pressed:
-        try:
-            db.confirm_verification(conn, pending["email"], code)
-            user = db.create_account(conn, pending["name"], pending["email"], pending["pin"])
-            st.session_state.pending = None
-            st.session_state.user = {"id": user["id"], "name": user["name"]}
-            st.rerun()
-        except db.DuaError as err:
-            st.error(str(err))
 
 
 def login_view() -> None:
@@ -108,44 +104,9 @@ def login_view() -> None:
     )
     st.title("Dua Wall")
     st.write("Make dua for the people you love, and say Ameen together.")
-
-    pending = st.session_state.get("pending")
-    if pending:
-        verify_view(pending)
-        return
-
-    with st.form("login"):
-        email = st.text_input("Email")
-        pin = st.text_input("PIN (4 to 8 digits)", type="password")
-        name = st.text_input("Your name (only for a new account)")
-        submitted = st.form_submit_button("Enter the wall", type="primary")
-
-    if submitted:
-        try:
-            if db.account_exists(conn, email):
-                user = db.sign_in_or_create(conn, name, email, pin)
-                st.session_state.user = {"id": user["id"], "name": user["name"]}
-                st.rerun()
-            else:
-                clean = db.clean_email(email)
-                db.validate_pin(pin)
-                if not (name or "").strip():
-                    raise db.DuaError("Enter your name to create an account.")
-                code = db.start_verification(conn, clean)
-                sent = mail.send_code(clean, code)
-                st.session_state.pending = {
-                    "email": clean,
-                    "name": name.strip(),
-                    "pin": pin.strip(),
-                    "dev_code": None if sent else code,
-                }
-                st.rerun()
-        except (db.DuaError, mail.MailError) as err:
-            st.error(str(err))
-
+    st.button("Log in with Google", type="primary", on_click=st.login)
     st.caption(
-        "Your PIN protects your account. Pick one only you know. "
-        "Your email is used to find your account; it is not verified yet."
+        "Sign in with your Google account. We only use your name and email to show who made each dua."
     )
 
 
@@ -158,17 +119,14 @@ def sidebar() -> None:
         if st.button("All circles"):
             st.session_state.circle_id = None
             st.rerun()
-        if st.button("Sign out"):
-            st.session_state.clear()
-            st.rerun()
+        st.button("Sign out", on_click=st.logout)
 
         st.divider()
         st.caption("Delete account")
         confirm = st.checkbox("I understand this cannot be undone")
         if st.button("Delete my account", disabled=not confirm):
             db.delete_account(conn, user["id"])
-            st.session_state.clear()
-            st.rerun()
+            st.logout()
 
 
 def notifications_view() -> None:
@@ -192,7 +150,6 @@ def notifications_view() -> None:
             st.markdown(text + ("  🔵" if not n["is_read"] else ""))
             if n["post_text"]:
                 st.caption(n["post_text"])
-
             st.markdown(f"<span class='dw-muted'>{fmt_time(n['created_at'])}</span>", unsafe_allow_html=True)
 
 
@@ -399,9 +356,14 @@ def circle_view(circle_id: str) -> None:
 
 # ---------- Main ----------
 
-if current_user() is None:
+identity = google_identity()
+if identity is None:
+    st.session_state.pop("user", None)
     login_view()
 else:
+    email, google_name = identity
+    account = db.user_for_identity(conn, email, google_name)
+    st.session_state.user = {"id": account["id"], "name": account["name"]}
     sidebar()
     if st.session_state.get("circle_id"):
         circle_view(st.session_state.circle_id)
