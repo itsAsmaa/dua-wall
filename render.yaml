@@ -1,0 +1,21 @@
+# Render blueprint for Dua Wall.
+# Deploy: in Render, choose New → Blueprint, then connect this repository.
+services:
+  - type: web
+    name: dua-wall
+    runtime: node
+    plan: starter            # persistent disks require a paid plan
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.13.0
+      - key: DATA_FILE
+        value: /var/data/data.db
+      - key: PUBLIC_URL
+        sync: false          # set to your Render address, e.g. https://dua-wall.onrender.com
+    disk:
+      name: dua-wall-data
+      mountPath: /var/data
+      sizeGB: 1

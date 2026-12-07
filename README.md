@@ -59,3 +59,17 @@ test/smoke.js        End-to-end test of the family flow
 ## Status
 
 Full MVP for the Ramadan Global Buildathon 2026: sign-in, circles, posts, Ameen, daily dua, notifications, and account deletion. Email delivery and seed-dua verification are the blockers before real use.
+
+## Deploy to Render
+
+The repo includes `render.yaml`, a Render blueprint.
+
+1. In Render, choose **New → Blueprint** and connect `itsAsmaa/dua-wall`.
+2. When asked for `PUBLIC_URL`, enter the address Render gives the service, for example `https://dua-wall.onrender.com`.
+3. Deploy. The database is stored on a 1 GB persistent disk at `/var/data`.
+4. Check that `https://<your-address>/api/health` returns `{"ok":true}`.
+
+Notes:
+- The persistent disk needs Render's **Starter** plan (paid). The free plan's storage is erased on each restart.
+- Do not set `DEV_SHOW_LINKS` on Render.
+- Passkeys are tied to the domain in `PUBLIC_URL`. Set it once and keep it the same.
