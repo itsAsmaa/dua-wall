@@ -21,20 +21,32 @@ class MailError(Exception):
     """A user-facing error when the code can't be sent."""
 
 
+def _setting(name: str, default: str = "") -> str:
+    """Read a setting from Streamlit secrets (on Streamlit Cloud) or the environment."""
+    try:
+        import streamlit as st
+
+        if name in st.secrets:
+            return str(st.secrets[name]).strip()
+    except Exception:
+        pass
+    return os.environ.get(name, default).strip()
+
+
 def dev_codes_enabled() -> bool:
     return os.environ.get("DUA_DEV_SHOW_CODES") == "1"
 
 
 def send_code(to: str, code: str) -> bool:
     """Email a sign-up code. Returns True if sent, False if shown on screen in dev mode."""
-    key = os.environ.get("RESEND_API_KEY", "").strip()
+    key = _setting("RESEND_API_KEY")
     if not key:
         if dev_codes_enabled():
             return False
         raise MailError("Email sign-up is not set up yet. Please try again later.")
 
     payload = {
-        "from": os.environ.get("RESEND_FROM", DEFAULT_FROM),
+        "from": _setting("RESEND_FROM", DEFAULT_FROM),
         "to": [to],
         "subject": "Your Dua Wall sign-up code",
         "text": (
