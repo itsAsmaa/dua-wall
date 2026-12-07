@@ -35,14 +35,19 @@ html, body, [class*="css"] { font-family: 'Nunito', sans-serif; color: var(--dw-
     var(--dw-cream);
 }
 h1, h2, h3 { color: var(--dw-ink); font-weight: 800; letter-spacing: -0.01em; }
-h1 { font-size: 2.6rem !important; }
-[data-testid="stSidebar"] { background: #fdeee3; border-right: 2px dashed #f6c9d6; }
+h1 {
+  font-size: 2.6rem !important;
+  background: linear-gradient(90deg, #f28fad, #f6b98a, #7fd1b0, #8ec5ff);
+  -webkit-background-clip: text; background-clip: text; color: transparent !important;
+}
+[data-testid="stSidebar"] { background: linear-gradient(180deg, #ffe4ee 0%, #fdeee3 50%, #e3f5ee 100%); border-right: 2px dashed #f6c9d6; }
 
 /* Arabic and dua text */
 .arabic { font-family: 'Amiri', serif; font-size: 1.6rem; line-height: 1.9; direction: rtl; text-align: right; color: #3b3350; }
 .dw-dua { font-family: 'Amiri', serif; font-size: 1.25rem; line-height: 1.85; white-space: pre-wrap; color: #3b3350; }
 .dw-muted { color: var(--dw-ink-soft); font-size: 0.9rem; }
-.dw-badge { background: linear-gradient(135deg, #ffe7a8, #ffd3a1); color: #7a4a10; border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 800; box-shadow: 0 2px 6px rgba(246,185,138,.4); }
+.dw-badge { background: linear-gradient(135deg, #bfe9da, #cfe6ff); color: #2f5f7a; border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 800; box-shadow: 0 2px 6px rgba(143,199,255,.4); }
+.dw-tag { display: inline-block; background: #fde2ec; color: #8a3a63; border-radius: 999px; padding: 3px 12px; font-weight: 800; font-size: 0.85rem; margin: 2px 0; }
 
 /* Characters: bob, sway, cheer, and react when touched */
 .dw-char { position: relative; width: 130px; cursor: pointer; transition: transform .2s ease; }
@@ -58,26 +63,28 @@ h1 { font-size: 2.6rem !important; }
 @keyframes dwcheer { 0% { transform: scale(1); } 30% { transform: scale(1.1) translateY(-10px); } 100% { transform: scale(1); } }
 @keyframes dwwiggle { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
 @keyframes dwrise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
-.dw-bubble { position: absolute; top: -14px; right: -26px; background: #fff; border: 2px solid var(--dw-line);
-  border-radius: 18px 18px 18px 4px; padding: 6px 12px; font-weight: 800; font-size: 0.9rem; color: #5b3f78;
+.dw-bubble { position: absolute; top: -14px; right: -26px; border: 2px solid var(--dw-line);
+  border-radius: 18px 18px 18px 4px; padding: 6px 12px; font-weight: 800; font-size: 0.9rem; color: #8a3a63;
+  background: linear-gradient(135deg, #fff, #fdeaf2);
   box-shadow: 0 6px 14px rgba(74,66,88,.12); animation: dwrise .4s ease both; white-space: nowrap; }
-.dw-hero { display: flex; gap: 14px; justify-content: center; align-items: flex-end; padding: 18px 0 4px; }
+.dw-hero { display: flex; gap: 14px; justify-content: center; align-items: flex-end; padding: 18px 0 4px; flex-wrap: wrap; }
+.dw-row { display: flex; gap: 12px; align-items: center; }
 
 /* Buttons: pill shaped, lift on hover, press on click */
-.stButton > button, .stFormSubmitButton > button {
+.stButton > button, .stFormSubmitButton > button, .stLinkButton > a {
   border-radius: 999px !important; border: 2px solid var(--dw-line) !important; background: #fff;
   color: var(--dw-ink); font-weight: 800; padding: 0.35rem 1.1rem;
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
-.stButton > button:hover, .stFormSubmitButton > button:hover {
-  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(242,143,173,.28); border-color: var(--dw-pink) !important; color: #b0456e;
+.stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover {
+  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(142,197,255,.35); border-color: #8ec5ff !important; color: #3a6fa8 !important;
 }
 .stButton > button:active, .stFormSubmitButton > button:active { transform: scale(.97); }
-.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primaryFormSubmit"],
-.stFormSubmitButton > button[kind="primary"] {
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primary"] {
   background: linear-gradient(135deg, #f28fad, #f6b98a) !important; color: #fff !important; border: none !important;
   box-shadow: 0 6px 14px rgba(242,143,173,.35);
 }
+.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover { color: #fff !important; }
 .stButton > button:disabled { opacity: .5; }
 
 /* Inputs */
@@ -91,37 +98,26 @@ h1 { font-size: 2.6rem !important; }
 /* Tabs */
 [data-baseweb="tab-list"] { gap: 8px; }
 [data-baseweb="tab"] { font-weight: 800; border-radius: 999px; padding: 6px 14px !important; }
-[data-baseweb="tab"][aria-selected="true"] { background: #fde2ec; color: #b0456e !important; }
+[data-baseweb="tab"][aria-selected="true"] { background: #d9f4ea; color: #2f7f66 !important; }
+[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] { background: #dbeeff; color: #3a6fa8 !important; }
 [data-baseweb="tab-highlight"] { display: none; }
+
+/* Sidebar navigation */
+[data-testid="stSidebarNav"] a, [data-testid="stSidebarNavLink"] {
+  border-radius: 999px; margin: 2px 8px; font-weight: 800;
+}
+[data-testid="stSidebarNavLink"][aria-current="page"] { background: #fff; box-shadow: 0 4px 10px rgba(74,66,88,.08); }
 
 /* Cards: every bordered container becomes a soft sticker card */
 [data-testid="stVerticalBlockBorderWrapper"] > div {
-  background: #fff; border-radius: 22px !important; border: 2px solid var(--dw-line) !important;
+  border-radius: 22px !important; border: 2px solid var(--dw-line) !important;
   box-shadow: 0 10px 24px rgba(74,66,88,.07); animation: dwrise .5s ease both;
-}
-[data-testid="stExpander"] { border-radius: 16px !important; border: 2px solid var(--dw-line) !important; background: #fff; }
-[data-testid="stAlert"] { border-radius: 16px; }
-
-/* Color accents */
-h1 {
-  background: linear-gradient(90deg, #f28fad, #f6b98a, #7fd1b0, #8ec5ff);
-  -webkit-background-clip: text; background-clip: text; color: transparent !important;
-}
-h2, h3 { position: relative; padding-left: 14px; }
-h2::before, h3::before {
-  content: ""; position: absolute; left: 0; top: 14%; height: 72%; width: 6px; border-radius: 6px;
-  background: linear-gradient(180deg, #f28fad, #8ec5ff);
 }
 [data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+1) > div { border-color: #c9efe0 !important; background: #f6fffb !important; }
 [data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+2) > div { border-color: #cfe6ff !important; background: #f6faff !important; }
 [data-testid="stVerticalBlockBorderWrapper"]:nth-child(3n+3) > div { border-color: #ffd9c7 !important; background: #fffaf6 !important; }
-[data-testid="stSidebar"] { background: linear-gradient(180deg, #ffe4ee 0%, #fdeee3 50%, #e3f5ee 100%); }
-.stButton > button:hover { border-color: #8ec5ff !important; color: #3a6fa8 !important; box-shadow: 0 8px 16px rgba(142,197,255,.35); }
-.stButton > button[kind="primary"]:hover, .stFormSubmitButton > button[kind="primary"]:hover { color: #fff !important; }
-[data-baseweb="tab"][aria-selected="true"] { background: #d9f4ea; color: #2f7f66 !important; }
-[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] { background: #dbeeff; color: #3a6fa8 !important; }
-.dw-badge { background: linear-gradient(135deg, #bfe9da, #cfe6ff); color: #2f5f7a; box-shadow: 0 2px 6px rgba(143,199,255,.4); }
-.dw-bubble { background: linear-gradient(135deg, #fff, #fdeaf2); color: #8a3a63; }
+[data-testid="stExpander"] { border-radius: 16px !important; border: 2px solid var(--dw-line) !important; background: #fff; }
+[data-testid="stAlert"] { border-radius: 16px; }
 """
 st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)
 
@@ -132,6 +128,9 @@ def get_conn():
 
 
 conn = get_conn()
+
+
+# ---------- Helpers ----------
 
 
 def text_html(value: str) -> str:
@@ -160,7 +159,13 @@ def sign_out() -> None:
     st.session_state.pop("circle_id", None)
 
 
-# ---------- Views ----------
+def mascot(kind: str, mood: str = "happy", bubble: str = "", size: str = "") -> None:
+    st.markdown(character_html(kind, mood, bubble, size), unsafe_allow_html=True)
+
+
+def flash_message() -> None:
+    if flash := st.session_state.pop("flash", None):
+        st.info(flash)
 
 
 GREETINGS = [
@@ -176,7 +181,10 @@ def next_greeting() -> None:
     st.session_state.greet = (st.session_state.get("greet", 0) + 1) % len(GREETINGS)
 
 
-def login_view() -> None:
+# ---------- Sign-in page ----------
+
+
+def login_page() -> None:
     greet = st.session_state.get("greet", 0)
     st.markdown(
         f"<div class='dw-hero'>"
@@ -215,89 +223,67 @@ def login_view() -> None:
     st.caption("Your password is stored as a salted hash, never in plain text. Anyone with your username can't sign in without it.")
 
 
-def sidebar() -> None:
+# ---------- Home ----------
+
+
+def home_page() -> None:
     user = current_user()
-    with st.sidebar:
-        st.markdown(f"**Signed in as {user['name']}**")
-        unread = db.unread_count(conn, user["id"])
-        st.markdown(f"🔔 Notifications{f' ({unread} new)' if unread else ''}")
-        if st.button("All circles"):
-            st.session_state.circle_id = None
-            st.rerun()
-        st.button("Sign out", on_click=sign_out)
-
-        st.divider()
-        st.caption("Delete account")
-        confirm = st.checkbox("I understand this cannot be undone")
-        if st.button("Delete my account", disabled=not confirm):
-            db.delete_account(conn, user["id"])
-            sign_out()
-            st.rerun()
-
-
-def notifications_view() -> None:
-    user = current_user()
-    items = db.notifications_for(conn, user["id"])
-    st.subheader("Notifications")
-    if not items:
-        st.caption("Nothing yet. When someone makes dua for you, it shows up here.")
-        return
-    if unread := db.unread_count(conn, user["id"]):
-        if st.button(f"Mark {unread} as read"):
-            db.mark_all_read(conn, user["id"])
-            st.rerun()
-    for n in items:
-        text = (
-            f"**{n['from']}** made a dua for you"
-            if n["kind"] == "posted_for"
-            else f"**{n['from']}** made dua for you"
-        )
-        with st.container(border=True):
-            st.markdown(text + ("  🔵" if not n["is_read"] else ""))
-            if n["post_text"]:
-                st.caption(n["post_text"])
-            st.markdown(f"<span class='dw-muted'>{fmt_time(n['created_at'])}</span>", unsafe_allow_html=True)
-
-
-def home_view() -> None:
-    user = current_user()
+    first_name = user["name"].split()[0]
     circles = db.circles_for_user(conn, user["id"])
+    unread = db.unread_count(conn, user["id"])
+
+    st.markdown(
+        f"<div class='dw-hero'>"
+        f"{character_html('hijabi', 'wave', f'Assalamu alaikum, {html.escape(first_name)}!')}"
+        f"{character_html('boy', 'happy', 'Let’s make dua 🤲')}</div>",
+        unsafe_allow_html=True,
+    )
+    st.title("Home")
+    if unread:
+        st.markdown(f"<span class='dw-tag'>🔔 {unread} new notification{'s' if unread != 1 else ''}</span>", unsafe_allow_html=True)
 
     st.subheader("Your circles")
     if circles:
-        for circle in circles:
+        cols = st.columns(2)
+        for i, circle in enumerate(circles):
             count = len(db.members_of(conn, circle["id"]))
-            label = f"{circle['name']} · {count} members · {db.post_count(conn, circle['id'])} duas"
-            if st.button(label, key=f"open-{circle['id']}", use_container_width=True):
-                st.session_state.circle_id = circle["id"]
-                st.rerun()
+            with cols[i % 2], st.container(border=True):
+                st.markdown(f"**{html.escape(circle['name'])}**")
+                st.caption(f"{count} members · {db.post_count(conn, circle['id'])} duas")
+                if st.button("Open circle", key=f"open-{circle['id']}"):
+                    st.session_state.circle_id = circle["id"]
+                    st.switch_page(CIRCLE)
     else:
-        st.info("No circles yet. Create one for your family, or join with a code.")
+        left, right = st.columns([1, 2])
+        with left:
+            mascot("hijabi", "dua", "Create a circle, habibi!", "sm")
+        with right:
+            st.info("No circles yet. Create one for your family, or join with a code.")
 
     left, right = st.columns(2)
     with left, st.form("create-circle", clear_on_submit=True):
-        st.markdown("**Create a circle**")
+        st.markdown("**✨ Create a circle**")
         circle_name = st.text_input("Circle name", placeholder="e.g. Hamadneh family")
         if st.form_submit_button("Create"):
             try:
                 circle = db.create_circle(conn, user["id"], circle_name)
                 st.session_state.circle_id = circle["id"]
-                st.rerun()
+                st.switch_page(CIRCLE)
             except db.DuaError as err:
                 st.error(str(err))
     with right, st.form("join-circle", clear_on_submit=True):
-        st.markdown("**Join with a code**")
+        st.markdown("**🤝 Join with a code**")
         code = st.text_input("Invite code", placeholder="6 characters")
         if st.form_submit_button("Join"):
             try:
                 circle = db.join_circle(conn, user["id"], code)
                 st.session_state.circle_id = circle["id"]
-                st.rerun()
+                st.switch_page(CIRCLE)
             except db.DuaError as err:
                 st.error(str(err))
 
-    st.divider()
-    notifications_view()
+
+# ---------- Circle ----------
 
 
 def do_ameen(post_id: str) -> None:
@@ -343,6 +329,33 @@ def do_reset_password(circle_id: str, target_id: str) -> None:
         st.session_state.flash = str(err)
 
 
+def circle_page() -> None:
+    user = current_user()
+    circles = db.circles_for_user(conn, user["id"])
+    if not circles:
+        mascot("boy", "wave", "Join or create a circle first!", "sm")
+        st.info("You're not in a circle yet. Create one or join with a code on the Home page.")
+        return
+
+    ids = [c["id"] for c in circles]
+    current = st.session_state.get("circle_id")
+    if current not in ids:
+        current = ids[0]
+        st.session_state.circle_id = current
+    if len(ids) > 1:
+        picked = st.selectbox(
+            "Circle",
+            ids,
+            index=ids.index(current),
+            format_func=lambda cid: next(c["name"] for c in circles if c["id"] == cid),
+            key="circle-picker",
+        )
+        if picked != current:
+            st.session_state.circle_id = picked
+            st.rerun()
+    circle_view(st.session_state.circle_id)
+
+
 def circle_view(circle_id: str) -> None:
     user = current_user()
     try:
@@ -356,8 +369,7 @@ def circle_view(circle_id: str) -> None:
     others = [m for m in members if m["id"] != user["id"]]
     is_owner = circle["owner_id"] == user["id"]
 
-    if flash := st.session_state.pop("flash", None):
-        st.info(flash)
+    flash_message()
 
     st.header(circle["name"])
     st.caption(f"Invite code **{circle['code']}** · share it with family")
@@ -390,12 +402,9 @@ def circle_view(circle_id: str) -> None:
     daily = db.daily_dua(conn, circle_id)
     left, right = st.columns([1, 3])
     with left:
-        st.markdown(
-            character_html("boy", "cheer" if cheering else "happy", "Ameen!" if cheering else ""),
-            unsafe_allow_html=True,
-        )
+        mascot("boy", "cheer" if cheering else "dua", "Ameen!" if cheering else "Dua of the day", "sm")
     with right:
-        st.markdown("**Dua of the day**")
+        st.markdown("**🌙 Dua of the day**")
         if daily["origin"] == "circle":
             who = f" for {daily['for_name']}" if daily["for_name"] else ""
             st.markdown(f"<div class='dw-dua'>{text_html(daily['text'])}</div>", unsafe_allow_html=True)
@@ -409,7 +418,7 @@ def circle_view(circle_id: str) -> None:
     # Compose
     st.divider()
     with st.form("compose", clear_on_submit=True):
-        st.markdown("**Make dua**")
+        st.markdown("**🤲 Make dua**")
         text = st.text_area("Write a dua in Arabic, English, or both", max_chars=1000)
         options = {"For the whole circle": None}
         options.update({f"For {m['name']}": m["id"] for m in others})
@@ -443,7 +452,7 @@ def circle_view(circle_id: str) -> None:
     st.subheader("Duas")
     posts = db.list_posts(conn, circle_id, user["id"])
     if not posts:
-        st.caption("No duas yet. Be the first to make dua for someone.")
+        mascot("hijabi", "dua", "Be the first to make dua!", "sm")
     for post in posts:
         with st.container(border=True):
             head = f"<strong>{html.escape(post['author'])}</strong>"
@@ -487,13 +496,72 @@ def circle_view(circle_id: str) -> None:
                     )
 
 
-# ---------- Main ----------
+# ---------- Notifications ----------
+
+
+def notifications_page() -> None:
+    user = current_user()
+    items = db.notifications_for(conn, user["id"])
+    mascot("boy", "wave", "Your duas, delivered 💌" if items else "Nothing yet", "sm")
+    st.title("Notifications")
+    if not items:
+        st.caption("When someone makes dua for you, it shows up here.")
+        return
+    if unread := db.unread_count(conn, user["id"]):
+        if st.button(f"Mark {unread} as read"):
+            db.mark_all_read(conn, user["id"])
+            st.rerun()
+    for n in items:
+        text = (
+            f"**{n['from']}** made a dua for you"
+            if n["kind"] == "posted_for"
+            else f"**{n['from']}** made dua for you"
+        )
+        with st.container(border=True):
+            st.markdown(text + ("  🔵" if not n["is_read"] else ""))
+            if n["post_text"]:
+                st.caption(n["post_text"])
+            st.markdown(f"<span class='dw-muted'>{fmt_time(n['created_at'])}</span>", unsafe_allow_html=True)
+
+
+# ---------- Account ----------
+
+
+def account_page() -> None:
+    user = current_user()
+    mascot("hijabi", "happy", f"Hi, {html.escape(user['name'].split()[0])}!", "sm")
+    st.title("Account")
+    circles = db.circles_for_user(conn, user["id"])
+    st.write(f"Signed in as **{html.escape(user['name'])}**. You're in {len(circles)} circle{'s' if len(circles) != 1 else ''}.")
+    if st.button("Sign out", type="primary"):
+        sign_out()
+        st.rerun()
+
+    st.divider()
+    st.subheader("Delete account")
+    st.caption("Circles you own go to another member. Circles you're alone in are deleted.")
+    confirm = st.checkbox("I understand this cannot be undone")
+    if st.button("Delete my account", disabled=not confirm):
+        db.delete_account(conn, user["id"])
+        sign_out()
+        st.rerun()
+
+
+# ---------- Navigation ----------
+
+LOGIN = st.Page(login_page, title="Sign in", icon="🌙", url_path="sign-in", default=True)
+HOME = st.Page(home_page, title="Home", icon="🕌", url_path="home", default=True)
+CIRCLE = st.Page(circle_page, title="Circle", icon="🤲", url_path="circle")
+NOTIFICATIONS = st.Page(notifications_page, title="Notifications", icon="🔔", url_path="notifications")
+ACCOUNT = st.Page(account_page, title="Account", icon="🌸", url_path="account")
 
 if current_user() is None:
-    login_view()
+    st.navigation([LOGIN], position="hidden").run()
 else:
-    sidebar()
-    if st.session_state.get("circle_id"):
-        circle_view(st.session_state.circle_id)
-    else:
-        home_view()
+    with st.sidebar:
+        user = current_user()
+        st.markdown(f"**{html.escape(user['name'])}**")
+        unread = db.unread_count(conn, user["id"])
+        if unread:
+            st.caption(f"🔔 {unread} new notification{'s' if unread != 1 else ''}")
+    st.navigation([HOME, CIRCLE, NOTIFICATIONS, ACCOUNT]).run()
