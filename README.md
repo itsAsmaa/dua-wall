@@ -4,48 +4,58 @@ A private family and friends circle where you make dua for each other during Ram
 
 ## What it does
 
-- **Circles:** create a circle for your family or close friends and invite people with a short code. Nothing is visible outside the circle.
-- **Make dua:** post a dua in Arabic, English, or both. Pick a person to make it for, optionally add a photo, and tick "Far from home" for relatives abroad.
-- **Ameen:** people tap Ameen on a dua. The post shows who said it, with no counts or rankings.
+- **Sign in by email link:** enter your name and email, and get a one-time sign-in link valid for 15 minutes. No password. Requests are rate-limited.
+- **Circles:** create a circle for your family or close friends and invite people with a short code. Only members can see a circle's posts.
+- **Make dua:** post in Arabic, English, or both. Pick someone to make it for, optionally add a photo, and tick "Far from home" for relatives abroad.
+- **Ameen:** members tap Ameen on a dua. The post lists who said it, with no counts or rankings.
 - **I made dua for you:** tap this on someone's post to let them know you are praying for them. They get a notification.
-- **Dua of the day:** one dua each day, chosen for the time of day (sahoor, iftar, or any time). Sometimes it is a dua from your circle's posts from the last week.
-- **Characters:** a hijabi and a boy character greet you, raise their hands during dua, and cheer when someone says Ameen. They are simple original illustrations, not licensed artwork.
+- **Dua of the day:** one dua each day, chosen for the time of day (sahoor, iftar, or any time). Sometimes it's a dua from your circle's posts from the last week.
+- **Delete your account:** removes your posts, memberships, and notifications. Circles you own pass to another member, or are deleted if you were alone.
+- **Characters:** a hijabi and a boy character greet you, raise their hands during dua, and cheer on Ameen. They are simple original 2D illustrations, not licensed artwork.
 
 ## Run it
 
-Requires Node.js 18 or newer. There are no npm dependencies.
+Requires Node.js 22.13 or newer. There are no npm dependencies. Data is stored in SQLite (`data.db`, ignored by git).
 
 ```bash
-npm start            # http://localhost:3000
-npm test             # end-to-end smoke test
+npm start     # http://localhost:3000
+npm test      # end-to-end test of the family flow
 ```
 
-Set `PORT` and `DATA_FILE` to change the port or where data is stored. Data is kept in `data.json` (ignored by git).
+Environment variables:
+
+| Variable | Purpose |
+| --- | --- |
+| `PORT` | Port to listen on (default 3000) |
+| `DATA_FILE` | Path to the SQLite database (default `data.db`) |
+| `PUBLIC_URL` | Public address used in sign-in links, for example `https://duawall.example.com` |
+| `DEV_SHOW_LINKS` | Set to `1` to return the sign-in link in the API response. Local testing only. Never set this in production. |
 
 ## Project layout
 
 ```
-server.js            HTTP server, JSON-file storage, API routes
+server.js            HTTP server, SQLite storage, auth, and API routes
 seed-duas.json       Seed duas with sources (see verification note below)
 public/index.html    App shell
 public/styles.css    Styles
-public/app.js        Client: views, characters, and handlers
+public/app.js        Client: sign-in, views, characters, and handlers
 test/smoke.js        End-to-end test of the family flow
 ```
 
-## Verify before use
+## Before real family use
 
-- **Seed duas:** the Arabic and transliteration were drafted by hand, and the English translations are our own paraphrases. Check each entry against a trusted source (Quran translation, hadith collection) before judges or family see it. The hadith entries in particular should have their references confirmed.
-- **Photos:** photos are resized in the browser and stored inside the app's data. They are only visible to circle members.
+1. **Connect email delivery.** Sign-in links are currently only printed to the server log, so no one gets an email yet. Replace `sendLoginEmail` in `server.js` with your email provider (for example Resend, Postmark, or SMTP) and set `PUBLIC_URL`.
+2. **Verify the seed duas.** The Arabic and transliterations were drafted by hand, and the English translations are paraphrases. Check each entry against a trusted source (a Quran translation, a hadith collection). Confirm the hadith references especially.
+3. **Host it on HTTPS** with a persistent disk for the database, or move to a hosted database if many families will use it.
+4. **Review privacy.** Photos are stored in the database and visible only to circle members. Read the data handling and deletion behavior before inviting relatives.
 
-## Not built yet (be honest about these)
+## Not built yet
 
-- **Real sign-in.** Right now anyone can enter any email and sign in as that person. Before real family use, add a magic-link email or phone sign-in.
-- **Real push notifications.** Notifications appear inside the app only. Prayer-time or iftar-time reminders need a scheduler and push delivery.
-- **Production storage.** `data.json` is fine for a demo, but not for many users. Move to a real database before hosting for many families.
-- **Privacy review.** Before inviting relatives, review what is stored, add a way to delete an account, and confirm who can see photos.
-- **Full 3D characters.** The current characters are 2D illustrations with simple animation. Real 3D models can come later.
+- **Push or scheduled reminders.** Notifications appear only inside the app. Prayer-time or iftar-time reminders need a scheduler and push delivery.
+- **Email and phone accounts beyond the link.** Only email sign-in is built.
+- **Full 3D characters.** The current characters are 2D illustrations with simple animation.
+- **Admin tools.** There is no way to moderate posts beyond removing your own, or to see abuse reports.
 
 ## Status
 
-MVP built for the Ramadan Global Buildathon 2026. Next: verify seed duas, add real sign-in, and test with a few family members.
+Full MVP for the Ramadan Global Buildathon 2026: sign-in, circles, posts, Ameen, daily dua, notifications, and account deletion. Email delivery and seed-dua verification are the blockers before real use.

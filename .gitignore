@@ -1,5 +1,7 @@
 node_modules/
+data.db
+data.db-wal
+data.db-shm
 data.json
-data.json.tmp
 .env
 .DS_Store

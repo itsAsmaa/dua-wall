@@ -5,11 +5,11 @@
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node server.js",
-    "test": "node test/smoke.js"
+    "start": "node --no-warnings server.js",
+    "test": "node --no-warnings test/smoke.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.13"
   },
   "license": "UNLICENSED"
 }

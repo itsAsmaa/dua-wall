@@ -49,6 +49,18 @@
     return data;
   }
 
+  function setSession(token, user) {
+    state.token = token;
+    state.me = user;
+    localStorage.setItem('dw_token', token);
+  }
+
+  function clearSession() {
+    state.token = null;
+    state.me = null;
+    localStorage.removeItem('dw_token');
+  }
+
   // ---------- Characters (original, family-friendly SVG illustrations) ----------
   let charCount = 0;
 
@@ -136,10 +148,21 @@
         <form class="stack" data-form="login">
           <input name="name" placeholder="Your name" required maxlength="60" autocomplete="name">
           <input name="email" type="email" placeholder="Email" required maxlength="120" autocomplete="email">
-          <button class="primary" type="submit">Enter the wall</button>
+          <button class="primary" type="submit">Email me a sign-in link</button>
           ${error ? `<p class="error">${esc(error)}</p>` : ''}
         </form>
-        <p class="note">Demo sign-in: there is no password or email check yet. Add magic-link sign-in before real family use.</p>
+        <p class="note">We'll email a link that signs you in for 15 minutes. No password needed.</p>
+      </section>`;
+  }
+
+  function renderCheckEmail(email, devLink) {
+    app.innerHTML = `
+      <section class="card hero">
+        ${characterHTML('boy', 'wave', '', '')}
+        <h2>Check your email</h2>
+        <p class="tag">If <strong>${esc(email)}</strong> can receive mail, a sign-in link is on its way. The link expires in 15 minutes.</p>
+        ${devLink ? `<p class="note">Local testing only: <a href="${esc(devLink)}">open sign-in link</a></p>` : ''}
+        <button data-action="backToLogin">Use a different email</button>
       </section>`;
   }
 
@@ -201,7 +224,11 @@
           <button type="submit">Join</button>
         </form>
       </section>
-      ${notificationsHTML()}`;
+      ${notificationsHTML()}
+      <section class="card row" style="justify-content:space-between">
+        <p class="muted small" style="margin:0">Your data stays with you. You can delete your account at any time.</p>
+        <button class="danger" data-action="deleteAccount">Delete my account</button>
+      </section>`;
   }
 
   function duaBlockHTML(d) {
@@ -337,8 +364,7 @@
 
   async function showError(err) {
     if (err.status === 401) {
-      state.token = null;
-      localStorage.removeItem('dw_token');
+      clearSession();
       return renderLogin('Your session ended. Please sign in again.');
     }
     toast(err.message);
@@ -347,9 +373,21 @@
   // ---------- Handlers ----------
   const handlers = {
     async logout() {
-      state.token = null;
-      state.me = null;
-      localStorage.removeItem('dw_token');
+      try { await api('POST', '/api/auth/logout'); } catch { /* already signed out */ }
+      clearSession();
+      state.circle = null;
+      renderLogin();
+    },
+    async deleteAccount() {
+      if (!confirm('Delete your account? Circles you own will pass to another member, or be deleted if you were alone. This cannot be undone.')) return;
+      try {
+        await api('DELETE', '/api/me');
+        clearSession();
+        renderLogin();
+        toast('Your account has been deleted.');
+      } catch (e) { showError(e); }
+    },
+    backToLogin() {
       renderLogin();
     },
     async home() {
@@ -398,11 +436,8 @@
   const formHandlers = {
     async login(form) {
       const data = Object.fromEntries(new FormData(form));
-      const res = await api('POST', '/api/login', data);
-      state.token = res.token;
-      localStorage.setItem('dw_token', res.token);
-      state.me = res.user;
-      await loadHome();
+      const res = await api('POST', '/api/auth/request', data);
+      renderCheckEmail(data.email, res.devLink);
     },
     async createCircle(form) {
       const { name } = Object.fromEntries(new FormData(form));
@@ -503,15 +538,29 @@
   }
 
   // ---------- Boot ----------
+  async function verifyFromLink() {
+    const match = location.hash.match(/verify=([0-9a-f]+)/);
+    if (!match) return false;
+    history.replaceState(null, '', location.pathname);
+    try {
+      const res = await api('POST', '/api/auth/verify', { token: match[1] });
+      setSession(res.token, res.user);
+      await loadHome();
+    } catch (e) {
+      renderLogin(e.message);
+    }
+    return true;
+  }
+
   async function boot() {
+    if (await verifyFromLink()) return;
     if (!state.token) return renderLogin();
     try {
       state.me = (await api('GET', '/api/me')).user;
       await loadHome();
     } catch (e) {
       if (e.status === 401) {
-        state.token = null;
-        localStorage.removeItem('dw_token');
+        clearSession();
         return renderLogin();
       }
       app.innerHTML = `<p class="error center">Could not reach Dua Wall. Please refresh.</p>`;
