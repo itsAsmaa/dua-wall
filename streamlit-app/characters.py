@@ -63,4 +63,6 @@ def character_html(kind: str = "hijabi", mood: str = "happy", bubble: str = "", 
 
     bubble_html = f'<div class="dw-bubble">{html.escape(bubble)}</div>' if bubble else ""
     size_class = f" dw-{size}" if size else ""
-    return f'<div class="dw-char {mood}{size_class}">{svg}{bubble_html}</div>'
+    markup = f'<div class="dw-char {mood}{size_class}">{svg}{bubble_html}</div>'
+    # One line with no indentation, so Markdown doesn't show it as a code block.
+    return "".join(line.strip() for line in markup.splitlines())
