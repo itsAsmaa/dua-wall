@@ -1,0 +1,15 @@
+# Dua Wall is a plain Node.js app (server.js) with no framework and no build
+# step. npm installs its dependencies automatically.
+[build]
+  command = ""
+  # The browser pages, served as static files.
+  publish = "public"
+
+[build.environment]
+  # Netlify Server needs Node.js 24 or newer (the app itself needs 22.13+).
+  NODE_VERSION = "24"
+
+# netlify/server/index.mjs runs server.js, which handles /api/*.
+[server]
+  # server.js reads this file at startup.
+  includedFiles = ["seed-duas.json"]
