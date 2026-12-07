@@ -22,23 +22,85 @@ st.set_page_config(page_title="Dua Wall", page_icon="🤲", layout="centered")
 
 CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=Nunito:wght@400;700;800&display=swap');
-html, body, [class*="css"] { font-family: 'Nunito', sans-serif; }
-.arabic { font-family: 'Amiri', serif; font-size: 1.5rem; line-height: 1.9; direction: rtl; text-align: right; }
-.dw-dua { font-family: 'Amiri', serif; font-size: 1.2rem; line-height: 1.8; white-space: pre-wrap; }
-.dw-muted { color: #7a7267; font-size: 0.9rem; }
-.dw-badge { background: #fbf0d6; color: #7a5a14; border-radius: 999px; padding: 2px 8px; font-size: 0.8rem; font-weight: 700; }
-.dw-char { position: relative; width: 120px; }
-.dw-char svg { width: 100%; height: auto; display: block; }
-.dw-char.dw-sm { width: 70px; }
+:root {
+  --dw-ink: #4a4258; --dw-ink-soft: #8a8097; --dw-pink: #f28fad; --dw-peach: #f6b98a;
+  --dw-mint: #bfe9da; --dw-sky: #cfe6ff; --dw-cream: #fff8f0; --dw-line: #f7dbe5;
+}
+html, body, [class*="css"] { font-family: 'Nunito', sans-serif; color: var(--dw-ink); }
+.stApp {
+  background:
+    radial-gradient(circle at 8% 4%, #ffe3ee 0, transparent 30%),
+    radial-gradient(circle at 92% 12%, #d9f4ea 0, transparent 28%),
+    radial-gradient(circle at 50% 100%, #fde7d6 0, transparent 40%),
+    var(--dw-cream);
+}
+h1, h2, h3 { color: var(--dw-ink); font-weight: 800; letter-spacing: -0.01em; }
+h1 { font-size: 2.6rem !important; }
+[data-testid="stSidebar"] { background: #fdeee3; border-right: 2px dashed #f6c9d6; }
+
+/* Arabic and dua text */
+.arabic { font-family: 'Amiri', serif; font-size: 1.6rem; line-height: 1.9; direction: rtl; text-align: right; color: #3b3350; }
+.dw-dua { font-family: 'Amiri', serif; font-size: 1.25rem; line-height: 1.85; white-space: pre-wrap; color: #3b3350; }
+.dw-muted { color: var(--dw-ink-soft); font-size: 0.9rem; }
+.dw-badge { background: linear-gradient(135deg, #ffe7a8, #ffd3a1); color: #7a4a10; border-radius: 999px; padding: 3px 10px; font-size: 0.8rem; font-weight: 800; box-shadow: 0 2px 6px rgba(246,185,138,.4); }
+
+/* Characters: bob, sway, cheer, and react when touched */
+.dw-char { position: relative; width: 130px; cursor: pointer; transition: transform .2s ease; }
+.dw-char:hover { transform: translateY(-4px) scale(1.04); }
+.dw-char svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 8px 12px rgba(74,66,88,.14)); }
+.dw-char.dw-sm { width: 84px; }
 .dw-char.happy svg, .dw-char.wave svg { animation: dwbob 2.8s ease-in-out infinite; }
 .dw-char.dua svg { animation: dwsway 3.6s ease-in-out infinite; }
 .dw-char.cheer svg { animation: dwcheer 0.9s ease 2; }
-@keyframes dwbob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
-@keyframes dwsway { 0%,100% { transform: rotate(-1.5deg); } 50% { transform: rotate(1.5deg); } }
-@keyframes dwcheer { 0% { transform: scale(1); } 30% { transform: scale(1.08) translateY(-8px); } 100% { transform: scale(1); } }
-.dw-bubble { position: absolute; top: -10px; right: -20px; background: #fff; border: 1px solid #ece4d3;
-  border-radius: 14px; padding: 4px 10px; font-weight: 800; font-size: 0.85rem; color: #1f5f5a; }
-.dw-hero { display: flex; gap: 8px; justify-content: center; align-items: flex-end; }
+.dw-char:hover svg { animation: dwwiggle .6s ease; }
+@keyframes dwbob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes dwsway { 0%,100% { transform: rotate(-2deg); } 50% { transform: rotate(2deg); } }
+@keyframes dwcheer { 0% { transform: scale(1); } 30% { transform: scale(1.1) translateY(-10px); } 100% { transform: scale(1); } }
+@keyframes dwwiggle { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+@keyframes dwrise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.dw-bubble { position: absolute; top: -14px; right: -26px; background: #fff; border: 2px solid var(--dw-line);
+  border-radius: 18px 18px 18px 4px; padding: 6px 12px; font-weight: 800; font-size: 0.9rem; color: #5b3f78;
+  box-shadow: 0 6px 14px rgba(74,66,88,.12); animation: dwrise .4s ease both; white-space: nowrap; }
+.dw-hero { display: flex; gap: 14px; justify-content: center; align-items: flex-end; padding: 18px 0 4px; }
+
+/* Buttons: pill shaped, lift on hover, press on click */
+.stButton > button, .stFormSubmitButton > button {
+  border-radius: 999px !important; border: 2px solid var(--dw-line) !important; background: #fff;
+  color: var(--dw-ink); font-weight: 800; padding: 0.35rem 1.1rem;
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.stButton > button:hover, .stFormSubmitButton > button:hover {
+  transform: translateY(-2px); box-shadow: 0 8px 16px rgba(242,143,173,.28); border-color: var(--dw-pink) !important; color: #b0456e;
+}
+.stButton > button:active, .stFormSubmitButton > button:active { transform: scale(.97); }
+.stButton > button[kind="primary"], .stFormSubmitButton > button[kind="primaryFormSubmit"],
+.stFormSubmitButton > button[kind="primary"] {
+  background: linear-gradient(135deg, #f28fad, #f6b98a) !important; color: #fff !important; border: none !important;
+  box-shadow: 0 6px 14px rgba(242,143,173,.35);
+}
+.stButton > button:disabled { opacity: .5; }
+
+/* Inputs */
+[data-baseweb="input"] > div, [data-baseweb="textarea"] > div, [data-baseweb="select"] > div {
+  border-radius: 14px !important; border: 2px solid var(--dw-line) !important; background: #fff !important;
+}
+[data-baseweb="input"]:focus-within > div, [data-baseweb="textarea"]:focus-within > div {
+  border-color: var(--dw-pink) !important; box-shadow: 0 0 0 4px rgba(242,143,173,.18);
+}
+
+/* Tabs */
+[data-baseweb="tab-list"] { gap: 8px; }
+[data-baseweb="tab"] { font-weight: 800; border-radius: 999px; padding: 6px 14px !important; }
+[data-baseweb="tab"][aria-selected="true"] { background: #fde2ec; color: #b0456e !important; }
+[data-baseweb="tab-highlight"] { display: none; }
+
+/* Cards: every bordered container becomes a soft sticker card */
+[data-testid="stVerticalBlockBorderWrapper"] > div {
+  background: #fff; border-radius: 22px !important; border: 2px solid var(--dw-line) !important;
+  box-shadow: 0 10px 24px rgba(74,66,88,.07); animation: dwrise .5s ease both;
+}
+[data-testid="stExpander"] { border-radius: 16px !important; border: 2px solid var(--dw-line) !important; background: #fff; }
+[data-testid="stAlert"] { border-radius: 16px; }
 """
 st.markdown(f"<style>{CSS}</style>", unsafe_allow_html=True)
 
@@ -80,12 +142,28 @@ def sign_out() -> None:
 # ---------- Views ----------
 
 
+GREETINGS = [
+    "Assalamu alaikum! 🤲",
+    "Make dua for someone you love 💛",
+    "Ameen! Let's do it together ✨",
+    "Don't forget your family in dua 🌙",
+    "Welcome, habibi! 🌸",
+]
+
+
+def next_greeting() -> None:
+    st.session_state.greet = (st.session_state.get("greet", 0) + 1) % len(GREETINGS)
+
+
 def login_view() -> None:
+    greet = st.session_state.get("greet", 0)
     st.markdown(
-        f"<div class='dw-hero'>{character_html('hijabi', 'wave', size='sm')}"
-        f"{character_html('boy', 'wave', size='sm')}</div>",
+        f"<div class='dw-hero'>"
+        f"{character_html('hijabi', 'wave', GREETINGS[greet])}"
+        f"{character_html('boy', 'wave', GREETINGS[(greet + 1) % len(GREETINGS)])}</div>",
         unsafe_allow_html=True,
     )
+    st.button("Say salam 👋", on_click=next_greeting, help="Click to hear another greeting")
     st.title("Dua Wall")
     st.write("Make dua for the people you love, and say Ameen together.")
 
