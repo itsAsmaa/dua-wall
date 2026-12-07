@@ -183,7 +183,7 @@ class DuaWallDbTests(unittest.TestCase):
 
 class MailTests(unittest.TestCase):
     def setUp(self):
-        self.saved = {k: os.environ.pop(k, None) for k in ("RESEND_API_KEY", "DUA_DEV_SHOW_CODES")}
+        self.saved = {k: os.environ.pop(k, None) for k in ("BREVO_API_KEY", "BREVO_SENDER_EMAIL", "DUA_DEV_SHOW_CODES")}
 
     def tearDown(self):
         for k, v in self.saved.items():
