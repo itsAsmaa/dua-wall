@@ -11,5 +11,8 @@
   "engines": {
     "node": ">=22.13"
   },
-  "license": "UNLICENSED"
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@simplewebauthn/server": "^14.1.0"
+  }
 }

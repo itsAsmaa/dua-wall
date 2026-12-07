@@ -5,6 +5,12 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { DatabaseSync } = require('node:sqlite');
+const {
+  generateRegistrationOptions,
+  verifyRegistrationResponse,
+  generateAuthenticationOptions,
+  verifyAuthenticationResponse,
+} = require('@simplewebauthn/server');
 
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const SEED = JSON.parse(fs.readFileSync(path.join(__dirname, 'seed-duas.json'), 'utf8'));
@@ -12,9 +18,14 @@ const MAX_BODY_BYTES = 3 * 1024 * 1024;
 const MAX_TEXT = 1000;
 const MAX_PHOTO_CHARS = 1500000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-const LINK_TTL_MS = 15 * 60 * 1000;
 const SESSION_TTL_MS = 60 * 24 * 60 * 60 * 1000;
-const LINK_LIMIT = { max: 5, windowMs: 15 * 60 * 1000 };
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const RECOVERY_CODE_COUNT = 8;
+
+const PUBLIC_URL = process.env.PUBLIC_URL || 'http://localhost:3000';
+const RP_NAME = 'Dua Wall';
+const RP_ID = new URL(PUBLIC_URL).hostname;
+const ORIGIN = new URL(PUBLIC_URL).origin;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -27,7 +38,6 @@ const MIME = {
 };
 
 let db = null;
-const linkRequests = new Map();
 
 // ---------- Setup ----------
 
@@ -38,14 +48,27 @@ function openDatabase(file) {
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
-      email TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS login_links (
-      token_hash TEXT PRIMARY KEY,
-      email TEXT NOT NULL,
-      name TEXT NOT NULL,
-      expires_at INTEGER NOT NULL,
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      public_key TEXT NOT NULL,
+      counter INTEGER NOT NULL,
+      transports TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS challenges (
+      id TEXT PRIMARY KEY,
+      challenge TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      user_id TEXT,
+      name TEXT,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS recovery_codes (
+      code_hash TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       used INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE IF NOT EXISTS sessions (
@@ -95,13 +118,6 @@ function openDatabase(file) {
     CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
   `);
   return conn;
-}
-
-// Mailer. Right now this only logs the link to the server console, so nothing
-// reaches a real inbox. To send real email, replace this body with a call to
-// your email provider (for example Resend, Postmark, or SMTP).
-async function sendLoginEmail(to, link) {
-  console.log(`[sign-in link] ${to}: ${link}`);
 }
 
 // ---------- Helpers ----------
@@ -172,24 +188,35 @@ function cleanText(value, max, label) {
   return text;
 }
 
-function cleanEmail(value) {
-  const email = cleanText(value, 120, 'Email').toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email');
-  return email;
+function userFromToken(token) {
+  if (!token) return null;
+  return (
+    db
+      .prepare(
+        `SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = ? AND s.expires_at > ?`
+      )
+      .get(sha(token), Date.now()) || null
+  );
+}
+
+function bearerToken(req) {
+  const header = req.headers.authorization || '';
+  return header.startsWith('Bearer ') ? header.slice(7) : '';
 }
 
 function authUser(req) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
-  if (!token) throw new HttpError(401, 'Please sign in');
-  const row = db
-    .prepare(
-      `SELECT u.id, u.name, u.email FROM sessions s JOIN users u ON u.id = s.user_id
-       WHERE s.token_hash = ? AND s.expires_at > ?`
-    )
-    .get(sha(token), Date.now());
-  if (!row) throw new HttpError(401, 'Please sign in');
-  return row;
+  const user = userFromToken(bearerToken(req));
+  if (!user) throw new HttpError(401, 'Please sign in');
+  return user;
+}
+
+function createSession(userId) {
+  const token = randomToken();
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
+    sha(token), userId, Date.now() + SESSION_TTL_MS
+  );
+  return token;
 }
 
 function nameOf(userId) {
@@ -300,18 +327,54 @@ function dailyDua(circle, now = new Date()) {
   return { source: 'seed', ...pool[day % pool.length] };
 }
 
-function checkLinkRateLimit(email) {
-  const now = Date.now();
-  const entry = linkRequests.get(email) || { count: 0, start: now };
-  if (now - entry.start > LINK_LIMIT.windowMs) {
-    entry.count = 0;
-    entry.start = now;
+// Passkey and recovery helpers
+
+const b64u = (bytes) => Buffer.from(bytes).toString('base64url');
+
+function saveChallenge(challenge, purpose, userId = null, name = null) {
+  const id = newId();
+  db.prepare(
+    'INSERT INTO challenges (id, challenge, purpose, user_id, name, expires_at) VALUES (?, ?, ?, ?, ?, ?)'
+  ).run(id, challenge, purpose, userId, name, Date.now() + CHALLENGE_TTL_MS);
+  return id;
+}
+
+// Returns the stored challenge row and deletes it, so each challenge works once.
+function takeChallenge(id, purpose) {
+  const row = db.prepare('SELECT * FROM challenges WHERE id = ? AND purpose = ?').get(id, purpose);
+  if (row) db.prepare('DELETE FROM challenges WHERE id = ?').run(id);
+  if (!row || row.expires_at < Date.now()) {
+    throw new HttpError(400, 'This sign-in attempt expired. Please try again.');
   }
-  entry.count += 1;
-  linkRequests.set(email, entry);
-  if (entry.count > LINK_LIMIT.max) {
-    throw new HttpError(429, 'Too many sign-in links. Try again in a few minutes.');
+  return row;
+}
+
+function cleanupChallenges() {
+  db.prepare('DELETE FROM challenges WHERE expires_at < ?').run(Date.now());
+}
+
+function normalizeRecoveryCode(value) {
+  return String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function formatRecoveryCode(raw) {
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+// Creates a fresh set of one-time recovery codes for a user, replacing older ones.
+function issueRecoveryCodes(userId) {
+  db.prepare('DELETE FROM recovery_codes WHERE user_id = ?').run(userId);
+  const codes = [];
+  for (let i = 0; i < RECOVERY_CODE_COUNT; i++) {
+    const raw = crypto.randomBytes(4).toString('hex').toUpperCase();
+    db.prepare('INSERT INTO recovery_codes (code_hash, user_id, used) VALUES (?, ?, 0)').run(sha(raw), userId);
+    codes.push(formatRecoveryCode(raw));
   }
+  return codes;
+}
+
+function passkeysOf(userId) {
+  return db.prepare('SELECT * FROM passkeys WHERE user_id = ?').all(userId);
 }
 
 // ---------- Routes ----------
@@ -333,64 +396,160 @@ function route(method, pattern, handler, options = {}) {
   });
 }
 
-// Sign-in by emailed link
-route('POST', '/api/auth/request', async ({ body }) => {
-  const name = cleanText(body.name, 60, 'Name');
-  const email = cleanEmail(body.email);
-  checkLinkRateLimit(email);
+// Passkey registration. If the request is signed in, this adds a passkey to the
+// current account (for example on a new device). Otherwise it creates a new account.
+route('POST', '/api/passkey/register/options', async ({ req, body }) => {
+  cleanupChallenges();
+  const existing = userFromToken(bearerToken(req));
+  let userId;
+  let name;
+  if (existing) {
+    userId = existing.id;
+    name = existing.name;
+  } else {
+    name = cleanText(body.name, 60, 'Name');
+    userId = newId();
+  }
 
-  const token = randomToken();
-  db.prepare(
-    'INSERT INTO login_links (token_hash, email, name, expires_at, used) VALUES (?, ?, ?, ?, 0)'
-  ).run(sha(token), email, name, Date.now() + LINK_TTL_MS);
+  const current = db.prepare('SELECT id FROM users WHERE id = ?').get(userId);
+  const passkeys = current ? passkeysOf(userId) : [];
+  const options = await generateRegistrationOptions({
+    rpName: RP_NAME,
+    rpID: RP_ID,
+    userName: name,
+    userID: new TextEncoder().encode(userId),
+    attestationType: 'none',
+    excludeCredentials: passkeys.map((p) => ({
+      id: p.id,
+      transports: p.transports ? JSON.parse(p.transports) : undefined,
+    })),
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+  });
 
-  const base = process.env.PUBLIC_URL || 'http://localhost:3000';
-  const link = `${base}/#verify=${token}`;
-  await sendLoginEmail(email, link);
-
-  const response = { sent: true };
-  // Only for local development: returns the link so you can test without email.
-  if (process.env.DEV_SHOW_LINKS === '1') response.devLink = link;
-  return ok(response);
+  const challengeId = saveChallenge(options.challenge, 'register', userId, name);
+  return ok({ ...options, challengeId });
 }, { auth: false });
 
-route('POST', '/api/auth/verify', async ({ body }) => {
-  const token = cleanText(body.token, 200, 'Sign-in link');
-  const row = db.prepare('SELECT * FROM login_links WHERE token_hash = ?').get(sha(token));
-  if (!row || row.used || row.expires_at < Date.now()) {
-    throw new HttpError(400, 'This sign-in link has expired. Request a new one.');
+route('POST', '/api/passkey/register/verify', async ({ body }) => {
+  const pending = takeChallenge(body.challengeId, 'register');
+  let verification;
+  try {
+    verification = await verifyRegistrationResponse({
+      response: body.response,
+      expectedChallenge: pending.challenge,
+      expectedOrigin: ORIGIN,
+      expectedRPID: RP_ID,
+      requireUserVerification: true,
+    });
+  } catch {
+    throw new HttpError(400, 'Could not create the passkey. Please try again.');
   }
-  db.prepare('UPDATE login_links SET used = 1 WHERE token_hash = ?').run(sha(token));
+  if (!verification.verified || !verification.registrationInfo) {
+    throw new HttpError(400, 'Could not create the passkey. Please try again.');
+  }
 
-  let user = db.prepare('SELECT * FROM users WHERE email = ?').get(row.email);
-  if (!user) {
-    user = { id: newId(), name: row.name, email: row.email, created_at: nowIso() };
-    db.prepare('INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)').run(
-      user.id, user.name, user.email, user.created_at
+  const cred = verification.registrationInfo.credential;
+  let user = db.prepare('SELECT id, name FROM users WHERE id = ?').get(pending.user_id);
+  const isNewAccount = !user;
+  if (isNewAccount) {
+    db.prepare('INSERT INTO users (id, name, created_at) VALUES (?, ?, ?)').run(
+      pending.user_id, pending.name, nowIso()
     );
-  } else if (user.name !== row.name) {
-    db.prepare('UPDATE users SET name = ? WHERE id = ?').run(row.name, user.id);
-    user.name = row.name;
+    user = { id: pending.user_id, name: pending.name };
   }
 
-  const session = randomToken();
-  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
-    sha(session), user.id, Date.now() + SESSION_TTL_MS
+  db.prepare(
+    `INSERT INTO passkeys (id, user_id, public_key, counter, transports, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(
+    cred.id,
+    user.id,
+    b64u(cred.publicKey),
+    cred.counter,
+    cred.transports ? JSON.stringify(cred.transports) : null,
+    nowIso()
   );
-  return ok({ token: session, user: { id: user.id, name: user.name } });
+
+  const token = createSession(user.id);
+  const response = { token, user: { id: user.id, name: user.name } };
+  // Recovery codes are shown once, when the account is created.
+  if (isNewAccount) response.recoveryCodes = issueRecoveryCodes(user.id);
+  return ok(response, 201);
 }, { auth: false });
+
+route('POST', '/api/passkey/login/options', async () => {
+  cleanupChallenges();
+  const options = await generateAuthenticationOptions({
+    rpID: RP_ID,
+    userVerification: 'required',
+    allowCredentials: [],
+  });
+  const challengeId = saveChallenge(options.challenge, 'login');
+  return ok({ ...options, challengeId });
+}, { auth: false });
+
+route('POST', '/api/passkey/login/verify', async ({ body }) => {
+  const pending = takeChallenge(body.challengeId, 'login');
+  const credentialId = body.response && body.response.id;
+  const row = credentialId
+    ? db.prepare('SELECT * FROM passkeys WHERE id = ?').get(String(credentialId))
+    : null;
+  if (!row) throw new HttpError(401, 'That passkey is not recognized on this site.');
+
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: body.response,
+      expectedChallenge: pending.challenge,
+      expectedOrigin: ORIGIN,
+      expectedRPID: RP_ID,
+      credential: {
+        id: row.id,
+        publicKey: Buffer.from(row.public_key, 'base64url'),
+        counter: row.counter,
+        transports: row.transports ? JSON.parse(row.transports) : undefined,
+      },
+      requireUserVerification: true,
+    });
+  } catch {
+    throw new HttpError(401, 'Sign-in failed. Please try again.');
+  }
+  if (!verification.verified) throw new HttpError(401, 'Sign-in failed. Please try again.');
+
+  db.prepare('UPDATE passkeys SET counter = ? WHERE id = ?').run(
+    verification.authenticationInfo.newCounter, row.id
+  );
+  const user = db.prepare('SELECT id, name FROM users WHERE id = ?').get(row.user_id);
+  const token = createSession(user.id);
+  return ok({ token, user: { id: user.id, name: user.name } });
+}, { auth: false });
+
+// Recovery: a one-time code signs you in when you no longer have your passkey.
+route('POST', '/api/recovery/login', ({ body }) => {
+  const raw = normalizeRecoveryCode(body.code);
+  if (raw.length !== 8) throw new HttpError(400, 'Enter the 8-character recovery code');
+  const row = db
+    .prepare('SELECT user_id FROM recovery_codes WHERE code_hash = ? AND used = 0')
+    .get(sha(raw));
+  if (!row) throw new HttpError(401, 'That recovery code is not valid or was already used.');
+  db.prepare('UPDATE recovery_codes SET used = 1 WHERE code_hash = ?').run(sha(raw));
+  const user = db.prepare('SELECT id, name FROM users WHERE id = ?').get(row.user_id);
+  const token = createSession(user.id);
+  return ok({ token, user: { id: user.id, name: user.name }, needsPasskey: passkeysOf(user.id).length === 0 });
+}, { auth: false });
+
+route('POST', '/api/recovery/regenerate', ({ user }) => {
+  return ok({ recoveryCodes: issueRecoveryCodes(user.id) });
+});
 
 route('POST', '/api/auth/logout', ({ req }) => {
-  const header = req.headers.authorization || '';
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(header.slice(7)));
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(bearerToken(req)));
   return ok({ ok: true });
 }, { auth: false });
 
 route('GET', '/api/me', ({ user }) => ok({ user: { id: user.id, name: user.name } }));
 
 route('DELETE', '/api/me', ({ user, req }) => {
-  const header = req.headers.authorization || '';
-  const token = header.slice(7);
   // Hand circles you own to another member, or delete circles you were alone in.
   const owned = db.prepare('SELECT * FROM circles WHERE owner_id = ?').all(user.id);
   for (const circle of owned) {
@@ -407,7 +566,7 @@ route('DELETE', '/api/me', ({ user, req }) => {
     }
   }
   db.prepare('DELETE FROM users WHERE id = ?').run(user.id);
-  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
+  db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(bearerToken(req)));
   return ok({ deleted: true });
 });
 
@@ -658,7 +817,7 @@ function start({ port = Number(process.env.PORT) || 3000, file } = {}) {
 if (require.main === module) {
   start().then((server) => {
     const { port } = server.address();
-    console.log(`Dua Wall running at http://localhost:${port}`);
+    console.log(`Dua Wall running at ${PUBLIC_URL} (listening on port ${port})`);
   });
 }
 
