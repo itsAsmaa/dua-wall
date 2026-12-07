@@ -1,9 +1,12 @@
-"""Data layer for Dua Wall (Streamlit version). Uses only the standard library's sqlite3."""
+"""Data layer for Dua Wall (Streamlit version). Uses only the standard library."""
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import uuid
@@ -15,6 +18,12 @@ SEED = json.loads((HERE / "seed_duas.json").read_text(encoding="utf-8"))
 
 WEEK = timedelta(days=7)
 MAX_TEXT = 1000
+MIN_PASSWORD = 8
+MAX_PASSWORD = 200
+MAX_FAILED_LOGINS = 5
+LOCKOUT = timedelta(minutes=15)
+PBKDF2_ROUNDS = 200_000
+USERNAME_RE = re.compile(r"^[a-z0-9_]{3,30}$")
 
 
 class DuaError(Exception):
@@ -36,9 +45,14 @@ def new_id() -> str:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL,
-    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS login_failures (
+    username TEXT NOT NULL,
+    failed_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS circles (
     id TEXT PRIMARY KEY,
@@ -80,6 +94,7 @@ CREATE TABLE IF NOT EXISTS notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_posts_circle ON posts(circle_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_login_failures ON login_failures(username, failed_at);
 """
 
 
@@ -91,34 +106,94 @@ def connect(path: str | os.PathLike) -> sqlite3.Connection:
     return conn
 
 
-def clean_email(email: str) -> str:
-    email = (email or "").strip().lower()
-    if "@" not in email or "." not in email.split("@")[-1] or " " in email:
-        raise DuaError("Enter a valid email.")
-    return email
+# ---------- Users and passwords ----------
 
 
-# ---------- Users ----------
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, PBKDF2_ROUNDS)
+    return f"pbkdf2_sha256${PBKDF2_ROUNDS}${salt.hex()}${digest.hex()}"
 
 
-def user_for_identity(conn, email: str, name: str | None) -> dict:
-    """Return the account for a Google-verified email, creating it on first sign-in."""
-    email = clean_email(email)
-    row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-    display = (name or "").strip()[:60] or email.split("@")[0]
-    if row:
-        if display and row["name"] != display:
-            conn.execute("UPDATE users SET name = ? WHERE id = ?", (display, row["id"]))
-            conn.commit()
-            return {**dict(row), "name": display}
-        return dict(row)
-    user = {"id": new_id(), "name": display, "email": email, "created_at": iso(now_utc())}
+def verify_password(password: str, stored: str) -> bool:
+    try:
+        _, rounds, salt_hex, digest_hex = stored.split("$")
+        digest = hashlib.pbkdf2_hmac(
+            "sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), int(rounds)
+        )
+    except (ValueError, TypeError):
+        return False
+    return hmac.compare_digest(digest.hex(), digest_hex)
+
+
+def clean_username(username: str) -> str:
+    username = (username or "").strip().lower()
+    if not USERNAME_RE.match(username):
+        raise DuaError("Username: 3 to 30 letters, numbers, or underscores.")
+    return username
+
+
+def check_password_length(password: str) -> None:
+    if len(password or "") < MIN_PASSWORD:
+        raise DuaError(f"Password must be at least {MIN_PASSWORD} characters.")
+    if len(password) > MAX_PASSWORD:
+        raise DuaError(f"Password must be under {MAX_PASSWORD} characters.")
+
+
+def create_account(conn, username: str, name: str, password: str) -> dict:
+    username = clean_username(username)
+    display = (name or "").strip()
+    if not display or len(display) > 60:
+        raise DuaError("Your name is required (up to 60 characters).")
+    check_password_length(password)
+    if conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone():
+        raise DuaError("That username is taken. Try another.")
+    user = {
+        "id": new_id(),
+        "username": username,
+        "name": display,
+        "created_at": iso(now_utc()),
+    }
     conn.execute(
-        "INSERT INTO users (id, name, email, created_at) VALUES (?, ?, ?, ?)",
-        (user["id"], user["name"], user["email"], user["created_at"]),
+        "INSERT INTO users (id, username, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+        (user["id"], username, display, hash_password(password), user["created_at"]),
     )
     conn.commit()
     return user
+
+
+def _recent_failures(conn, username: str) -> int:
+    since = iso(now_utc() - LOCKOUT)
+    return conn.execute(
+        "SELECT COUNT(*) FROM login_failures WHERE username = ? AND failed_at > ?",
+        (username, since),
+    ).fetchone()[0]
+
+
+def sign_in(conn, username: str, password: str) -> dict:
+    """Return the account for a correct username and password.
+
+    Wrong attempts are counted per username. After MAX_FAILED_LOGINS in LOCKOUT,
+    sign-in is refused until the older attempts age out.
+    """
+    username = (username or "").strip().lower()
+    if not username or not password:
+        raise DuaError("Enter your username and password.")
+    if _recent_failures(conn, username) >= MAX_FAILED_LOGINS:
+        raise DuaError("Too many wrong tries. Wait 15 minutes, or ask your circle owner to reset your password.")
+
+    row = conn.execute("SELECT * FROM users WHERE username = ?", (username,)).fetchone()
+    if not row or not verify_password(password, row["password_hash"]):
+        conn.execute(
+            "INSERT INTO login_failures (username, failed_at) VALUES (?, ?)",
+            (username, iso(now_utc())),
+        )
+        conn.commit()
+        raise DuaError("Wrong username or password.")
+
+    conn.execute("DELETE FROM login_failures WHERE username = ?", (username,))
+    conn.commit()
+    return {"id": row["id"], "username": row["username"], "name": row["name"], "created_at": row["created_at"]}
 
 
 def user_name(conn, user_id: str | None) -> str:
@@ -143,6 +218,26 @@ def delete_account(conn, user_id: str) -> None:
             conn.execute("DELETE FROM circles WHERE id = ?", (circle["id"],))
     conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
     conn.commit()
+
+
+def reset_password(conn, owner_id: str, circle_id: str, target_id: str, new_password: str) -> str:
+    """Let a circle owner set a new password for a member of their circle. Returns the member's name."""
+    circle = conn.execute("SELECT * FROM circles WHERE id = ?", (circle_id,)).fetchone()
+    if not circle:
+        raise DuaError("Circle not found.")
+    if circle["owner_id"] != owner_id:
+        raise DuaError("Only the circle owner can reset passwords.")
+    if not is_member(conn, circle_id, target_id):
+        raise DuaError("That person is not in this circle.")
+    check_password_length(new_password)
+
+    target = conn.execute("SELECT username, name FROM users WHERE id = ?", (target_id,)).fetchone()
+    conn.execute(
+        "UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_password), target_id)
+    )
+    conn.execute("DELETE FROM login_failures WHERE username = ?", (target["username"],))
+    conn.commit()
+    return target["name"]
 
 
 # ---------- Circles ----------

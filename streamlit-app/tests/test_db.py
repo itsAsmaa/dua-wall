@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import db  # noqa: E402
 
+PASSWORD = "correct horse"
+
 
 class DuaWallDbTests(unittest.TestCase):
     def setUp(self):
@@ -21,29 +23,93 @@ class DuaWallDbTests(unittest.TestCase):
         self.conn.close()
         self.tmp.cleanup()
 
-    def user(self, name, email):
-        """Sign in through Google (verified email), which creates the account on first use."""
-        return db.user_for_identity(self.conn, email, name)
+    def user(self, name, username, password=PASSWORD):
+        return db.create_account(self.conn, username, name, password)
 
-    def test_first_sign_in_creates_account_and_repeat_reuses_it(self):
-        first = self.user("Layla", "layla@example.com")
-        again = self.user("Layla", "Layla@Example.com")
-        self.assertEqual(first["id"], again["id"])
-        self.assertEqual(again["email"], "layla@example.com")
+    def test_account_can_sign_in_with_correct_password(self):
+        made = self.user("Layla", "layla")
+        signed_in = db.sign_in(self.conn, "Layla", PASSWORD)
+        self.assertEqual(signed_in["id"], made["id"])
+        self.assertEqual(signed_in["name"], "Layla")
 
-    def test_name_updates_from_google_profile(self):
-        self.user("Layla", "layla@example.com")
-        renamed = self.user("Layla A.", "layla@example.com")
-        self.assertEqual(renamed["name"], "Layla A.")
+    def test_password_is_stored_hashed(self):
+        self.user("Layla", "layla")
+        stored = self.conn.execute("SELECT password_hash FROM users").fetchone()[0]
+        self.assertNotIn(PASSWORD, stored)
+        self.assertTrue(db.verify_password(PASSWORD, stored))
+        self.assertFalse(db.verify_password("wrong password", stored))
 
-    def test_invalid_email_is_rejected(self):
+    def test_wrong_password_and_unknown_user_give_same_message(self):
+        self.user("Layla", "layla")
+        with self.assertRaisesRegex(db.DuaError, "Wrong username or password"):
+            db.sign_in(self.conn, "layla", "not the password")
+        with self.assertRaisesRegex(db.DuaError, "Wrong username or password"):
+            db.sign_in(self.conn, "nobody", PASSWORD)
+
+    def test_username_taken_and_normalized(self):
+        self.user("Layla", "Layla_1")
+        with self.assertRaisesRegex(db.DuaError, "taken"):
+            self.user("Other", "layla_1")
+        self.assertEqual(db.sign_in(self.conn, "LAYLA_1", PASSWORD)["username"], "layla_1")
+
+    def test_invalid_username_and_short_password_rejected(self):
         with self.assertRaises(db.DuaError):
-            self.user("Nobody", "not-an-email")
+            self.user("Nobody", "a b")
+        with self.assertRaises(db.DuaError):
+            self.user("Nobody", "ab")
+        with self.assertRaisesRegex(db.DuaError, "at least 8"):
+            self.user("Nobody", "nobody", password="short")
+
+    def test_five_wrong_tries_lock_sign_in(self):
+        self.user("Layla", "layla")
+        for _ in range(db.MAX_FAILED_LOGINS):
+            with self.assertRaisesRegex(db.DuaError, "Wrong username or password"):
+                db.sign_in(self.conn, "layla", "wrong guess")
+        with self.assertRaisesRegex(db.DuaError, "Too many wrong tries"):
+            db.sign_in(self.conn, "layla", PASSWORD)
+
+    def test_lockout_expires_after_window(self):
+        self.user("Layla", "layla")
+        for _ in range(db.MAX_FAILED_LOGINS):
+            with self.assertRaises(db.DuaError):
+                db.sign_in(self.conn, "layla", "wrong guess")
+        old = db.iso(db.now_utc() - db.LOCKOUT - timedelta(minutes=1))
+        self.conn.execute("UPDATE login_failures SET failed_at = ?", (old,))
+        self.conn.commit()
+        self.assertEqual(db.sign_in(self.conn, "layla", PASSWORD)["username"], "layla")
+
+    def test_owner_can_reset_member_password(self):
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
+        circle = db.create_circle(self.conn, owner["id"], "Family")
+        db.join_circle(self.conn, sister["id"], circle["code"])
+        for _ in range(db.MAX_FAILED_LOGINS):
+            with self.assertRaises(db.DuaError):
+                db.sign_in(self.conn, "yusuf", "wrong guess")
+
+        name = db.reset_password(self.conn, owner["id"], circle["id"], sister["id"], "new password 1")
+        self.assertEqual(name, "Yusuf")
+        self.assertEqual(db.sign_in(self.conn, "yusuf", "new password 1")["id"], sister["id"])
+        with self.assertRaises(db.DuaError):
+            db.sign_in(self.conn, "yusuf", PASSWORD)
+
+    def test_only_owner_can_reset_and_only_for_members(self):
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
+        outsider = self.user("Omar", "omar")
+        circle = db.create_circle(self.conn, owner["id"], "Family")
+        db.join_circle(self.conn, sister["id"], circle["code"])
+        with self.assertRaisesRegex(db.DuaError, "Only the circle owner"):
+            db.reset_password(self.conn, sister["id"], circle["id"], owner["id"], "new password 1")
+        with self.assertRaisesRegex(db.DuaError, "not in this circle"):
+            db.reset_password(self.conn, owner["id"], circle["id"], outsider["id"], "new password 1")
+        with self.assertRaises(db.DuaError):
+            db.reset_password(self.conn, owner["id"], circle["id"], sister["id"], "short")
 
     def test_circle_join_and_membership(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
-        outsider = self.user("Omar", "omar@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
+        outsider = self.user("Omar", "omar")
         circle = db.create_circle(self.conn, owner["id"], "Family")
 
         db.join_circle(self.conn, sister["id"], circle["code"].lower())
@@ -54,8 +120,8 @@ class DuaWallDbTests(unittest.TestCase):
             db.join_circle(self.conn, sister["id"], "NOSUCH")
 
     def test_post_ameen_and_made_for_notifications(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.join_circle(self.conn, sister["id"], circle["code"])
 
@@ -77,16 +143,16 @@ class DuaWallDbTests(unittest.TestCase):
         self.assertEqual(db.unread_count(self.conn, owner["id"]), 0)
 
     def test_posting_for_someone_notifies_them(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.join_circle(self.conn, sister["id"], circle["code"])
         db.create_post(self.conn, circle["id"], owner["id"], "For you", for_user_id=sister["id"])
         self.assertEqual(db.notifications_for(self.conn, sister["id"])[0]["kind"], "posted_for")
 
     def test_only_author_or_owner_can_delete(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.join_circle(self.conn, sister["id"], circle["code"])
         post = db.create_post(self.conn, circle["id"], owner["id"], "Ameen")
@@ -96,8 +162,8 @@ class DuaWallDbTests(unittest.TestCase):
         self.assertEqual(db.post_count(self.conn, circle["id"]), 0)
 
     def test_owner_can_remove_members_but_not_owner(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.join_circle(self.conn, sister["id"], circle["code"])
         with self.assertRaises(db.DuaError):
@@ -108,9 +174,9 @@ class DuaWallDbTests(unittest.TestCase):
         self.assertEqual(len(db.members_of(self.conn, circle["id"])), 1)
 
     def test_deleting_account_hands_circle_to_another_member(self):
-        owner = self.user("Layla", "layla@example.com")
-        sister = self.user("Yusuf", "yusuf@example.com")
-        alone = self.user("Omar", "omar@example.com")
+        owner = self.user("Layla", "layla")
+        sister = self.user("Yusuf", "yusuf")
+        alone = self.user("Omar", "omar")
         shared = db.create_circle(self.conn, owner["id"], "Family")
         db.join_circle(self.conn, sister["id"], shared["code"])
         solo = db.create_circle(self.conn, alone["id"], "Solo")
@@ -122,7 +188,7 @@ class DuaWallDbTests(unittest.TestCase):
         self.assertIsNone(self.conn.execute("SELECT id FROM circles WHERE id = ?", (solo["id"],)).fetchone())
 
     def test_daily_dua_returns_usable_content(self):
-        owner = self.user("Layla", "layla@example.com")
+        owner = self.user("Layla", "layla")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         dua = db.daily_dua(self.conn, circle["id"])
         self.assertIn(dua["origin"], ("seed", "circle"))
@@ -131,13 +197,13 @@ class DuaWallDbTests(unittest.TestCase):
             self.assertTrue(dua["source"])
 
     def test_photo_bytes_round_trip(self):
-        owner = self.user("Layla", "layla@example.com")
+        owner = self.user("Layla", "layla")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.create_post(self.conn, circle["id"], owner["id"], "With photo", photo=b"\xff\xd8fake")
         self.assertEqual(db.list_posts(self.conn, circle["id"], owner["id"])[0]["photo"], b"\xff\xd8fake")
 
     def test_daily_dua_uses_recent_circle_post_when_available(self):
-        owner = self.user("Layla", "layla@example.com")
+        owner = self.user("Layla", "layla")
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.create_post(self.conn, circle["id"], owner["id"], "A dua from this week")
         # Force the circle branch: pick a day whose parity matches it

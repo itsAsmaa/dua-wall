@@ -1,2 +1,2 @@
-streamlit[auth]>=1.66
+streamlit>=1.66
 pillow>=10.0

@@ -68,29 +68,13 @@ def fmt_time(iso_text: str) -> str:
     return datetime.fromisoformat(iso_text).astimezone().strftime("%b %d, %Y %I:%M %p")
 
 
-def google_identity() -> tuple[str, str | None] | None:
-    """Return (email, name) for a Google-signed-in viewer, or None.
-
-    Locally, or before the Google login is configured, st.user has no identity fields,
-    so this returns None and the login page is shown instead of crashing.
-    """
-    try:
-        if not st.user.is_logged_in:
-            return None
-        email = st.user.email
-    except Exception:
-        return None
-    if not email:
-        return None
-    try:
-        name = st.user.name
-    except Exception:
-        name = None
-    return email, name
-
-
 def current_user() -> dict | None:
     return st.session_state.get("user")
+
+
+def sign_out() -> None:
+    st.session_state.pop("user", None)
+    st.session_state.pop("circle_id", None)
 
 
 # ---------- Views ----------
@@ -104,10 +88,32 @@ def login_view() -> None:
     )
     st.title("Dua Wall")
     st.write("Make dua for the people you love, and say Ameen together.")
-    st.button("Log in with Google", type="primary", on_click=st.login)
-    st.caption(
-        "Sign in with your Google account. We only use your name and email to show who made each dua."
-    )
+
+    sign_in_tab, create_tab = st.tabs(["Sign in", "Create account"])
+    with sign_in_tab, st.form("sign-in"):
+        username = st.text_input("Username")
+        password = st.text_input("Password", type="password")
+        if st.form_submit_button("Sign in", type="primary"):
+            try:
+                account = db.sign_in(conn, username, password)
+                st.session_state.user = {"id": account["id"], "name": account["name"]}
+                st.rerun()
+            except db.DuaError as err:
+                st.error(str(err))
+        st.caption("Forgot your password? Ask the owner of your circle to reset it.")
+
+    with create_tab, st.form("create-account"):
+        name = st.text_input("Your name", placeholder="As your family knows you")
+        new_username = st.text_input("Choose a username", help="3 to 30 letters, numbers, or underscores.")
+        new_password = st.text_input("Choose a password", type="password", help="At least 8 characters.")
+        if st.form_submit_button("Create account", type="primary"):
+            try:
+                account = db.create_account(conn, new_username, name, new_password)
+                st.session_state.user = {"id": account["id"], "name": account["name"]}
+                st.rerun()
+            except db.DuaError as err:
+                st.error(str(err))
+    st.caption("Your password is stored as a salted hash, never in plain text. Anyone with your username can't sign in without it.")
 
 
 def sidebar() -> None:
@@ -119,14 +125,15 @@ def sidebar() -> None:
         if st.button("All circles"):
             st.session_state.circle_id = None
             st.rerun()
-        st.button("Sign out", on_click=st.logout)
+        st.button("Sign out", on_click=sign_out)
 
         st.divider()
         st.caption("Delete account")
         confirm = st.checkbox("I understand this cannot be undone")
         if st.button("Delete my account", disabled=not confirm):
             db.delete_account(conn, user["id"])
-            st.logout()
+            sign_out()
+            st.rerun()
 
 
 def notifications_view() -> None:
@@ -226,6 +233,17 @@ def do_remove_member(circle_id: str, target_id: str) -> None:
         st.session_state.flash = str(err)
 
 
+def do_reset_password(circle_id: str, target_id: str) -> None:
+    key = f"pw-{target_id}"
+    new_password = st.session_state.get(key, "")
+    try:
+        name = db.reset_password(conn, current_user()["id"], circle_id, target_id, new_password)
+        st.session_state.flash = f"Password reset for {name}. Tell them the new one in person."
+        st.session_state[key] = ""
+    except db.DuaError as err:
+        st.session_state.flash = str(err)
+
+
 def circle_view(circle_id: str) -> None:
     user = current_user()
     try:
@@ -251,6 +269,22 @@ def circle_view(circle_id: str) -> None:
             if row_right.button("Remove", key=f"rm-{m['id']}"):
                 do_remove_member(circle_id, m["id"])
                 st.rerun()
+    if is_owner and members:
+        with st.expander("Reset a member's password"):
+            st.caption("Set a new password for a member who is locked out, then tell them in person.")
+            target = st.selectbox(
+                "Member",
+                [m["id"] for m in members],
+                format_func=lambda uid: next(m["name"] for m in members if m["id"] == uid),
+                key="reset-target",
+            )
+            st.text_input("New password", type="password", key=f"pw-{target}")
+            st.button(
+                "Reset password",
+                key=f"reset-{target}",
+                on_click=do_reset_password,
+                args=(circle_id, target),
+            )
 
     # Dua of the day, with a character
     cheering = time.time() < st.session_state.get("cheer_until", 0)
@@ -356,14 +390,9 @@ def circle_view(circle_id: str) -> None:
 
 # ---------- Main ----------
 
-identity = google_identity()
-if identity is None:
-    st.session_state.pop("user", None)
+if current_user() is None:
     login_view()
 else:
-    email, google_name = identity
-    account = db.user_for_identity(conn, email, google_name)
-    st.session_state.user = {"id": account["id"], "name": account["name"]}
     sidebar()
     if st.session_state.get("circle_id"):
         circle_view(st.session_state.circle_id)
