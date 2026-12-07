@@ -22,7 +22,45 @@ class DuaWallDbTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def user(self, name, email, pin="1234"):
-        return db.sign_in_or_create(self.conn, name, email, pin)
+        """Create an account the way the app does: send a code, confirm it, then create."""
+        code = db.start_verification(self.conn, email)
+        db.confirm_verification(self.conn, email, code)
+        return db.create_account(self.conn, name, email, pin)
+
+    def test_new_account_needs_a_correct_code(self):
+        db.start_verification(self.conn, "new@example.com")
+        with self.assertRaisesRegex(db.DuaError, "not right"):
+            db.confirm_verification(self.conn, "new@example.com", "000000")
+        self.assertFalse(db.account_exists(self.conn, "new@example.com"))
+
+    def test_code_is_single_use(self):
+        code = db.start_verification(self.conn, "once@example.com")
+        db.confirm_verification(self.conn, "once@example.com", code)
+        with self.assertRaises(db.DuaError):
+            db.confirm_verification(self.conn, "once@example.com", code)
+
+    def test_code_locks_after_too_many_wrong_guesses(self):
+        code = db.start_verification(self.conn, "lock@example.com")
+        wrong = "000000" if code != "000000" else "111111"
+        for _ in range(db.CODE_MAX_ATTEMPTS):
+            with self.assertRaises(db.DuaError):
+                db.confirm_verification(self.conn, "lock@example.com", wrong)
+        with self.assertRaisesRegex(db.DuaError, "Too many wrong codes"):
+            db.confirm_verification(self.conn, "lock@example.com", code)
+
+    def test_expired_code_is_rejected(self):
+        code = db.start_verification(self.conn, "late@example.com")
+        self.conn.execute(
+            "UPDATE email_codes SET expires_at = ? WHERE email = ?",
+            (db.iso(db.now_utc() - timedelta(minutes=1)), "late@example.com"),
+        )
+        with self.assertRaisesRegex(db.DuaError, "expired"):
+            db.confirm_verification(self.conn, "late@example.com", code)
+
+    def test_sign_in_never_creates_accounts_without_a_code(self):
+        with self.assertRaises(db.DuaError):
+            db.sign_in_or_create(self.conn, "Eve", "eve@example.com", "1234")
+        self.assertFalse(db.account_exists(self.conn, "eve@example.com"))
 
     def test_create_account_then_sign_in_with_pin(self):
         created = self.user("Layla", "layla@example.com", "1234")
@@ -141,6 +179,27 @@ class DuaWallDbTests(unittest.TestCase):
         circle = db.create_circle(self.conn, owner["id"], "Family")
         db.create_post(self.conn, circle["id"], owner["id"], "With photo", photo=b"\xff\xd8fake")
         self.assertEqual(db.list_posts(self.conn, circle["id"], owner["id"])[0]["photo"], b"\xff\xd8fake")
+
+
+class MailTests(unittest.TestCase):
+    def setUp(self):
+        self.saved = {k: os.environ.pop(k, None) for k in ("RESEND_API_KEY", "DUA_DEV_SHOW_CODES")}
+
+    def tearDown(self):
+        for k, v in self.saved.items():
+            os.environ.pop(k, None)
+            if v is not None:
+                os.environ[k] = v
+
+    def test_without_setup_the_app_refuses_to_pretend_to_send(self):
+        import mail
+        with self.assertRaises(mail.MailError):
+            mail.send_code("someone@example.com", "123456")
+
+    def test_dev_mode_returns_false_so_the_code_is_shown_locally(self):
+        import mail
+        os.environ["DUA_DEV_SHOW_CODES"] = "1"
+        self.assertFalse(mail.send_code("someone@example.com", "123456"))
 
 
 if __name__ == "__main__":

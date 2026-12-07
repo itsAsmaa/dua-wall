@@ -13,6 +13,7 @@ import streamlit as st
 from PIL import Image
 
 import db
+import mail
 from characters import character_html
 
 DB_PATH = os.environ.get("DATA_FILE", str(Path(__file__).parent / "data.db"))
@@ -75,6 +76,30 @@ def current_user() -> dict | None:
 # ---------- Views ----------
 
 
+def verify_view(pending: dict) -> None:
+    st.subheader("Check your email")
+    st.write(f"We sent a 6-digit code to **{pending['email']}**. It expires in 10 minutes.")
+    if pending.get("dev_code"):
+        st.warning(f"Local testing only, email is not set up. Your code is {pending['dev_code']}.")
+
+    with st.form("verify"):
+        code = st.text_input("6-digit code", max_chars=6)
+        verify_pressed = st.form_submit_button("Verify and create account", type="primary")
+    if st.button("Cancel"):
+        st.session_state.pending = None
+        st.rerun()
+
+    if verify_pressed:
+        try:
+            db.confirm_verification(conn, pending["email"], code)
+            user = db.create_account(conn, pending["name"], pending["email"], pending["pin"])
+            st.session_state.pending = None
+            st.session_state.user = {"id": user["id"], "name": user["name"]}
+            st.rerun()
+        except db.DuaError as err:
+            st.error(str(err))
+
+
 def login_view() -> None:
     st.markdown(
         f"<div class='dw-hero'>{character_html('hijabi', 'wave', size='sm')}"
@@ -84,18 +109,38 @@ def login_view() -> None:
     st.title("Dua Wall")
     st.write("Make dua for the people you love, and say Ameen together.")
 
+    pending = st.session_state.get("pending")
+    if pending:
+        verify_view(pending)
+        return
+
     with st.form("login"):
         email = st.text_input("Email")
         pin = st.text_input("PIN (4 to 8 digits)", type="password")
-        name = st.text_input("Your name (only needed the first time)")
+        name = st.text_input("Your name (only for a new account)")
         submitted = st.form_submit_button("Enter the wall", type="primary")
 
     if submitted:
         try:
-            user = db.sign_in_or_create(conn, name, email, pin)
-            st.session_state.user = {"id": user["id"], "name": user["name"]}
-            st.rerun()
-        except db.DuaError as err:
+            if db.account_exists(conn, email):
+                user = db.sign_in_or_create(conn, name, email, pin)
+                st.session_state.user = {"id": user["id"], "name": user["name"]}
+                st.rerun()
+            else:
+                clean = db.clean_email(email)
+                db.validate_pin(pin)
+                if not (name or "").strip():
+                    raise db.DuaError("Enter your name to create an account.")
+                code = db.start_verification(conn, clean)
+                sent = mail.send_code(clean, code)
+                st.session_state.pending = {
+                    "email": clean,
+                    "name": name.strip(),
+                    "pin": pin.strip(),
+                    "dev_code": None if sent else code,
+                }
+                st.rerun()
+        except (db.DuaError, mail.MailError) as err:
             st.error(str(err))
 
     st.caption(

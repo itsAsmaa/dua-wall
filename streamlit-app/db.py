@@ -88,6 +88,13 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT NOT NULL,
     is_read INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS email_codes (
+    email TEXT PRIMARY KEY,
+    code_salt TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
 CREATE INDEX IF NOT EXISTS idx_posts_circle ON posts(circle_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at);
 """
@@ -156,24 +163,7 @@ def sign_in_or_create(conn, name: str, email: str, pin: str) -> dict:
         conn.commit()
         return dict(row)
 
-    name = (name or "").strip()
-    if not name or len(name) > 60:
-        raise DuaError("Enter your name (up to 60 characters) to create an account.")
-    salt, digest = hash_pin(pin)
-    user = {
-        "id": new_id(),
-        "name": name,
-        "email": email,
-        "pin_salt": salt,
-        "pin_hash": digest,
-        "created_at": iso(now_utc()),
-    }
-    conn.execute(
-        "INSERT INTO users (id, name, email, pin_salt, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (user["id"], user["name"], user["email"], user["pin_salt"], user["pin_hash"], user["created_at"]),
-    )
-    conn.commit()
-    return user
+    raise DuaError("No account for this email. Create one first.")
 
 
 def user_name(conn, user_id: str | None) -> str:
@@ -490,3 +480,78 @@ def daily_dua(conn, circle_id: str, now: datetime | None = None) -> dict:
     phase = phase_for(now)
     pool = [d for d in SEED if d["phase"] in (phase, "any")]
     return {"origin": "seed", **pool[day % len(pool)]}
+
+
+# ---------- Email verification for new accounts ----------
+
+CODE_TTL = timedelta(minutes=10)
+CODE_MAX_ATTEMPTS = 5
+
+
+def account_exists(conn, email: str) -> bool:
+    return bool(conn.execute("SELECT 1 FROM users WHERE email = ?", (clean_email(email),)).fetchone())
+
+
+def start_verification(conn, email: str) -> str:
+    """Create a 6-digit code for this email. Returns the code so the caller can send it."""
+    email = clean_email(email)
+    code = f"{secrets.randbelow(900000) + 100000}"
+    salt, digest = hash_pin(code)
+    conn.execute(
+        """INSERT INTO email_codes (email, code_salt, code_hash, expires_at, attempts)
+           VALUES (?, ?, ?, ?, 0)
+           ON CONFLICT(email) DO UPDATE SET code_salt = excluded.code_salt,
+               code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0""",
+        (email, salt, digest, iso(now_utc() + CODE_TTL)),
+    )
+    conn.commit()
+    return code
+
+
+def confirm_verification(conn, email: str, code: str) -> bool:
+    """Check a code. Returns True once and clears it; wrong codes count toward a limit."""
+    email = clean_email(email)
+    row = conn.execute("SELECT * FROM email_codes WHERE email = ?", (email,)).fetchone()
+    if not row:
+        raise DuaError("No code was sent to this email. Start again.")
+    if datetime.fromisoformat(row["expires_at"]) < now_utc():
+        conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
+        conn.commit()
+        raise DuaError("That code expired. Start again to get a new one.")
+    if row["attempts"] >= CODE_MAX_ATTEMPTS:
+        conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
+        conn.commit()
+        raise DuaError("Too many wrong codes. Start again to get a new one.")
+    if not check_pin(code.strip(), row["code_salt"], row["code_hash"]):
+        conn.execute("UPDATE email_codes SET attempts = attempts + 1 WHERE email = ?", (email,))
+        conn.commit()
+        raise DuaError("That code is not right.")
+    conn.execute("DELETE FROM email_codes WHERE email = ?", (email,))
+    conn.commit()
+    return True
+
+
+def create_account(conn, name: str, email: str, pin: str) -> dict:
+    """Create a new account after its email has been verified."""
+    email = clean_email(email)
+    pin = validate_pin(pin)
+    name = (name or "").strip()
+    if not name or len(name) > 60:
+        raise DuaError("Enter your name (up to 60 characters).")
+    if account_exists(conn, email):
+        raise DuaError("An account already exists for this email. Sign in with your PIN.")
+    salt, digest = hash_pin(pin)
+    user = {
+        "id": new_id(),
+        "name": name,
+        "email": email,
+        "pin_salt": salt,
+        "pin_hash": digest,
+        "created_at": iso(now_utc()),
+    }
+    conn.execute(
+        "INSERT INTO users (id, name, email, pin_salt, pin_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        (user["id"], user["name"], user["email"], user["pin_salt"], user["pin_hash"], user["created_at"]),
+    )
+    conn.commit()
+    return user
